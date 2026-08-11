@@ -3,7 +3,12 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage } = require('electron');
 const http = require('node:http'), crypto = require('node:crypto'), path = require('node:path');
 const SERVER = process.env.AI_SERVER || 'https://ai.charoenlap.com'; // โหลด UI เว็บเต็ม (ฟีเจอร์ครบ) + สะพานแตะไฟล์ในเครื่อง
-Menu.setApplicationMenu(null); // ซ่อนแถบเมนู File/Edit/View/Window/Help
+// ใส่เมนูขั้นต่ำ (app + Edit) เพื่อให้ Cmd/Ctrl+C/V/X/A/Z ในช่องพิมพ์ทำงาน — setApplicationMenu(null) จะทำให้ copy/paste ใช้ไม่ได้
+const _isMac = process.platform === 'darwin';
+Menu.setApplicationMenu(Menu.buildFromTemplate([
+  ...(_isMac ? [{ role: 'appMenu' }] : []),
+  { role: 'editMenu' }, // undo/redo/cut/copy/paste/selectAll + accelerator
+]));
 let win, tray, quitting = false;
 const TRAY_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAaklEQVR4nO3VTQoAIQiA0S7YSbr/ulZBBFH+paIfuEweTDNTautdc0oCEkA5PIsJ2IsFOPUFcEsU8JoIABorABsZwBUYIJUfgPojMHMJzbyGUARkp69P8Q2B2eXzd2wCsCIoO3wDOCYBCRhij9xuNH6MygAAAABJRU5ErkJggg==';
 function createTray() {
