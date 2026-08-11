@@ -76,16 +76,26 @@ let manualCheck = false;
 function checkUpdates() {
   try {
     const { autoUpdater } = require('electron-updater');
-    autoUpdater.on('update-available', () => { if (manualCheck) dialog.showMessageBox({ type: 'info', message: 'พบเวอร์ชันใหม่ กำลังดาวน์โหลด...' }); });
+    const isMac = process.platform === 'darwin';
+    const DMG = SERVER.replace(/\/$/, '') + '/downloads/AI-Agent-mac.dmg';
+    if (isMac) autoUpdater.autoDownload = false; // Mac unsigned → quitAndInstall เงียบ ติดตั้งไม่ได้ ให้โหลด dmg เอง
+    autoUpdater.on('update-available', info => {
+      if (isMac) { // Mac: เด้งให้โหลด dmg มาลากทับเอง (ไม่ auto-download)
+        manualCheck = false;
+        dialog.showMessageBox({ type: 'info', buttons: ['โหลดตัวติดตั้ง', 'ทีหลัง'], defaultId: 0, title: 'มีเวอร์ชันใหม่',
+          message: 'มีเวอร์ชันใหม่ (v' + (info && info.version || '') + ')\nMac ต้องติดตั้งเอง — กด "โหลดตัวติดตั้ง" แล้วลาก AI Agent ทับตัวเก่าใน Applications' })
+          .then(r => { if (r.response === 0) shell.openExternal(DMG); });
+      } else if (manualCheck) dialog.showMessageBox({ type: 'info', message: 'พบเวอร์ชันใหม่ กำลังดาวน์โหลด...' });
+    });
     autoUpdater.on('update-not-available', () => { if (manualCheck) { manualCheck = false; dialog.showMessageBox({ type: 'info', message: 'เป็นเวอร์ชันล่าสุดแล้ว (v' + app.getVersion() + ')' }); } });
     autoUpdater.on('error', e => { if (manualCheck) { manualCheck = false; dialog.showMessageBox({ type: 'error', message: 'ตรวจอัปเดตไม่สำเร็จ: ' + (e && e.message || e) }); } });
-    autoUpdater.on('update-downloaded', () => {
+    autoUpdater.on('update-downloaded', () => { // Windows เท่านั้น (Mac ไม่ auto-download)
       manualCheck = false;
       dialog.showMessageBox({ type: 'info', buttons: ['รีสตาร์ทเลย', 'ทีหลัง'], defaultId: 0,
         title: 'มีเวอร์ชันใหม่', message: 'ดาวน์โหลดอัปเดตเสร็จแล้ว — รีสตาร์ทเพื่อใช้เวอร์ชันใหม่' })
         .then(r => { if (r.response === 0) autoUpdater.quitAndInstall(); });
     });
-    autoUpdater.checkForUpdatesAndNotify();
+    if (isMac) autoUpdater.checkForUpdates(); else autoUpdater.checkForUpdatesAndNotify();
   } catch (e) { /* dev mode / ไม่มี feed → ข้าม */ }
 }
 // กดปุ่ม ⟳ อัปเดต ในแอป → ตรวจ + เด้งผลให้เห็น
