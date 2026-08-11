@@ -664,6 +664,7 @@ const server = http.createServer(async (req, res) => {
       const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.zip': 'application/zip', '.dmg': 'application/octet-stream', '.exe': 'application/octet-stream', '.yml': 'text/yaml', '.blockmap': 'application/octet-stream', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.csv': 'text/csv; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8' };
       const st = fs.statSync(fp);
       const h = { 'content-type': types[ext] || 'text/plain', 'content-length': st.size };
+      if (ext === '.html') h['cache-control'] = 'no-store'; // กัน desktop app โหลด UI เก่าค้าง (cache) → ได้ฟีเจอร์/fix ใหม่เสมอ
       if (['.dmg', '.exe', '.zip'].includes(ext) || p.startsWith('/userfiles/')) h['content-disposition'] = 'attachment; filename="' + path.basename(fp) + '"';
       res.writeHead(200, h);
       return fs.createReadStream(fp).pipe(res); // stream กันไฟล์ใหญ่กินแรม

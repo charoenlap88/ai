@@ -65,7 +65,7 @@ function createWindow() {
     width: 1040, height: 740, backgroundColor: '#0f1117', autoHideMenuBar: true,
     webPreferences: { nodeIntegration: false, contextIsolation: true, preload: path.join(__dirname, 'preload.js') },
   });
-  win.loadURL(SERVER); // ฟีเจอร์เว็บครบ (streaming/ธีม/รูป/extensions/ความจำ...) + window.desktop สำหรับไฟล์ในเครื่อง
+  win.webContents.session.clearCache().finally(() => win.loadURL(SERVER)); // ล้าง cache ก่อนโหลด → ได้ UI เว็บล่าสุดเสมอ (กันหน้าเก่าค้าง)
   win.webContents.on('did-fail-load', (e, code, desc) => { if (code !== -3) win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<body style="font-family:sans-serif;background:#0f1117;color:#e6e8ef;text-align:center;padding-top:80px"><h2>เชื่อมต่อ ' + SERVER + ' ไม่ได้</h2><p>' + desc + '</p><p>ตรวจอินเทอร์เน็ตแล้วเปิดโปรแกรมใหม่</p></body>')); });
   // เปิดลิงก์ภายนอก (target=_blank) ในเบราว์เซอร์ระบบ ไม่ใช่ในแอป
   win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
