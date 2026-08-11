@@ -1010,6 +1010,11 @@ async function initGoogle(){
       $('gbtn').appendChild(b);
       return;
     }
+    if(/electron/i.test(navigator.userAgent)){ // อยู่ในแอป desktop แต่ไม่มีสะพาน → GIS พังในแอป อย่า render (กันหน้าขาววน)
+      $('gwrap').style.display='block';
+      $('gbtn').innerHTML='<div style="color:#ffb98a;font-size:12.5px;text-align:center;line-height:1.5">ล็อกอิน Google ในแอปเวอร์ชันนี้ยังไม่พร้อม<br>อัปเดตแอปเป็นเวอร์ชันล่าสุด หรือใช้อีเมล/รหัสผ่าน</div>';
+      return;
+    }
     if(!cfg.googleClientId) return; // ยังไม่ตั้ง GOOGLE_CLIENT_ID → ซ่อนปุ่ม
     $('gwrap').style.display='block'; // โชว์ก่อน → container มีความกว้าง ปุ่มถึง render ถูกขนาด
     let tries=0;

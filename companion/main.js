@@ -63,7 +63,7 @@ ipcMain.handle('google-login', () => new Promise((resolve, reject) => {
 function createWindow() {
   win = new BrowserWindow({
     width: 1040, height: 740, backgroundColor: '#0f1117', autoHideMenuBar: true,
-    webPreferences: { nodeIntegration: false, contextIsolation: true, preload: path.join(__dirname, 'preload.js') },
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: false, preload: path.join(__dirname, 'preload.js') }, // sandbox:false → preload ใช้ node:fs/child_process ได้ (สร้าง window.desktop) — Electron 33 ตั้ง sandbox:true default
   });
   win.webContents.session.clearCache().finally(() => win.loadURL(SERVER)); // ล้าง cache ก่อนโหลด → ได้ UI เว็บล่าสุดเสมอ (กันหน้าเก่าค้าง)
   win.webContents.on('did-fail-load', (e, code, desc) => { if (code !== -3) win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<body style="font-family:sans-serif;background:#0f1117;color:#e6e8ef;text-align:center;padding-top:80px"><h2>เชื่อมต่อ ' + SERVER + ' ไม่ได้</h2><p>' + desc + '</p><p>ตรวจอินเทอร์เน็ตแล้วเปิดโปรแกรมใหม่</p></body>')); });
