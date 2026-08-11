@@ -50,4 +50,4 @@ jobs:
         run: |
           ssh -i ~/.ssh/id_ed25519 -p ${SSH_PORT:-22} -o StrictHostKeyChecking=accept-new \
             "$SSH_USER@$SSH_HOST" \
-            "cd ~/ai && (pm2 reload ai-agent || pm2 start server.js --name ai-agent) && pm2 save"
+            "cd ~/ai && (grep -q '^GOOGLE_CLIENT_ID_DESKTOP=' .env 2>/dev/null || echo 'GOOGLE_CLIENT_ID_DESKTOP=435463760499-kkf0uj2t7i5jb14md609abd15i41jte5.apps.googleusercontent.com' >> .env) && (pm2 reload ai-agent --update-env || pm2 start server.js --name ai-agent) && pm2 save"
