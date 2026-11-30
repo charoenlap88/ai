@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: ai-companion-release
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          - os: macos-15-intel
             args: --mac
           - os: windows-latest
             args: --win --x64
