@@ -1,6 +1,6 @@
 {
   "name": "ai-agent-companion",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "AI Agent Companion — เข้าถึงไฟล์ในเครื่องตัวเอง, ใช้ AI ผ่าน server (token กลาง)",
   "main": "main.js",
   "scripts": {
@@ -17,17 +17,46 @@
   "build": {
     "appId": "com.charoenlap.aiagent",
     "productName": "AI Agent",
-    "files": ["main.js", "preload.js", "package.json", "tts.js"],
-    "directories": { "output": "release" },
-    "publish": [{ "provider": "generic", "url": "https://ai.charoenlap.com/downloads/" }],
+    "files": [
+      "main.js",
+      "preload.js",
+      "package.json",
+      "tts.js",
+      "local-tools.js"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://ai.charoenlap.com/downloads/"
+      }
+    ],
     "mac": {
       "target": [
-        { "target": "dmg", "arch": ["universal"] },
-        { "target": "zip", "arch": ["universal"] }
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "universal"
+          ]
+        }
       ],
       "artifactName": "AI-Agent-mac.${ext}"
     },
-    "win": { "target": "nsis", "artifactName": "AI-Agent-win-setup.${ext}" },
-    "nsis": { "oneClick": true, "perMachine": false }
+    "win": {
+      "target": "nsis",
+      "artifactName": "AI-Agent-win-setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    }
   }
 }

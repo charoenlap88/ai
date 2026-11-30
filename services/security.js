@@ -5,7 +5,8 @@ const positive = (key, fallback, max) => {
   const n = Number(process.env[key]);
   return Number.isSafeInteger(n) && n > 0 ? Math.min(n, max) : fallback;
 };
-export const limits = {
+export const limits = {};
+export function configureLimits() { Object.assign(limits, {
   rounds: positive('MAX_ROUNDS', 12, 30),
   requestTokens: positive('MAX_REQUEST_TOKENS', 50000, 200000),
   outputTokens: positive('MAX_OUTPUT_TOKENS', 2048, 8192),
@@ -15,7 +16,8 @@ export const limits = {
   concurrent: positive('MAX_CONCURRENT_RUNS', 2, 4),
   timeoutMs: positive('LLM_TIMEOUT_MS', 120000, 300000),
   toolChars: 6000,
-};
+}); }
+configureLimits();
 export function validMessages(messages) {
   if (!Array.isArray(messages) || !messages.length || messages.length > 500 || messages.some(m => !m || !['user', 'assistant', 'system', 'tool'].includes(m.role) || (m.content != null && typeof m.content !== 'string'))) {
     throw Object.assign(new Error('รูปแบบข้อความไม่ถูกต้อง'), { status: 400 });
@@ -37,7 +39,7 @@ export function trimMessages(messages, tools, prefix = []) {
   if (size() > limits.contextBytes) throw Object.assign(new Error('บริบทยาวเกินงบ กรุณาเริ่มแชตใหม่หรือแบ่งไฟล์ให้สั้นลง'), { status: 413 });
   return [...systems, ...selected.flat()];
 }
-const assets = new Set(['index.html', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png']);
+const assets = new Set(['index.html', 'app.css', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png']);
 export function publicFile(root, pathname) {
   let name;
   try { name = decodeURIComponent(pathname === '/' ? '/index.html' : pathname).slice(1); } catch { return null; }

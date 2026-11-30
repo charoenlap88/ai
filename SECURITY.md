@@ -58,3 +58,18 @@ old application sessions, but cannot revoke credentials at external providers.
 Run `npm run check` and `npm test`. Tests use isolated temporary data and a mock
 provider; they do not call the paid DeepSeek API. Deployment also verifies the
 public homepage and checks that private resources return HTTP 404.
+
+## Workspace UI and desktop release
+
+The UI supports persistent empty categories, category rename/delete, moving owned
+chats, pin/unpin, and local filtering without a network request on each keystroke.
+Removing a category keeps its chats. Automatic saves preserve custom chat titles.
+Only the latest 40 messages are initially rendered; earlier messages load on demand.
+Only recent complete user turns are sent to the model, while saved history remains.
+
+The desktop preload uses asynchronous IPC from a sandboxed renderer. Local file
+operations and shell commands run in the main process, restricted to folders chosen
+through the OS dialog. Commands can be cancelled and no longer block the renderer.
+The Companion workflow builds Windows and universal macOS installers on GitHub,
+verifies copied checksums on the host, and publishes update feeds after binaries.
+The server only receives the prebuilt files; it does not build installers.

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { scryptSync } from 'node:crypto';
+import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { publicFile, trimMessages } from '../services/security.js';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,7 +31,7 @@ test('context trims complete older turns and rejects an oversized latest turn', 
 
 test('real HTTP routes: secret protection, token migration, usage, cancellation, budgets and ownership', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-server-'));
-  for (const name of ['server.js', 'package.json', 'index.html', 'AGENT_RULES.md', 'services']) fs.cpSync(path.join(root, name), path.join(dir, name), { recursive: true });
+  for (const name of ['server.js', 'package.json', 'index.html', 'app.css', 'AGENT_RULES.md', 'services']) fs.cpSync(path.join(root, name), path.join(dir, name), { recursive: true });
   fs.writeFileSync(path.join(dir, '.env'), 'DEEPSEEK_API_KEY=not-a-real-key');
   const port = 22000 + Math.floor(Math.random() * 10000), log = path.join(dir, 'mock.log'); fs.writeFileSync(log, '');
   const env = { ...process.env, PORT: String(port), ADMIN_EMAIL: 'admin@test.local', ADMIN_PASSWORD: 'a-test-password-only', DEEPSEEK_API_KEY: 'mock', FIREBASE_SA: '', FIREBASE_DB_URL: '', MOCK_LOG: log, MAX_ROUNDS: '3', MAX_REQUEST_TOKENS: '50000', MAX_OUTPUT_TOKENS: '2048', DAILY_TOKEN_LIMIT: '100000', GLOBAL_DAILY_TOKEN_LIMIT: '200000', ALLOW_REGISTRATION: '0' };
@@ -84,6 +85,33 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
       assert.equal((await req('/api/schedules', { prompt: 'repeat', everyMin: -1 }, token)).status, 400);
       assert.equal(fs.readFileSync(log, 'utf8'), before);
     });
+    await t.test('empty categories, assignment, pin, rename and deletion preserve chats and custom titles', async () => {
+      let r = await req('/api/categories', { name: 'ว่าง' }, token); assert.equal(r.status, 200);
+      assert.ok((await (await req('/api/categories', undefined, token)).json()).includes('ว่าง'));
+      assert.equal((await req('/api/categories', { name: 'ว่าง' }, token)).status, 409);
+      await req('/api/categories', { name: 'งาน' }, token);
+      const saved = await (await req('/api/sessions', { title: 'ชื่อเดิม', category: 'งาน', messages: [{ role: 'user', content: 'hello' }] }, token)).json();
+      assert.ok(saved.id);
+      await req('/api/sessions/' + saved.id + '/meta', { pinned: true, title: 'ชื่อที่ตั้งเอง' }, token);
+      await req('/api/sessions', { id: saved.id, title: 'ชื่อเดิม', messages: [{ role: 'user', content: 'hello again' }] }, token);
+      const patch = await fetch(base + '/api/categories', { method: 'PATCH', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'งาน', newName: 'โปรเจกต์' }) }); assert.equal(patch.status, 200);
+      let rec = await (await req('/api/sessions/' + saved.id, undefined, token)).json(); assert.equal(rec.category, 'โปรเจกต์'); assert.equal(rec.title, 'ชื่อที่ตั้งเอง'); assert.equal(rec.pinned, true);
+      const deleted = await fetch(base + '/api/categories', { method: 'DELETE', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'โปรเจกต์' }) }); assert.equal(deleted.status, 200);
+      rec = await (await req('/api/sessions/' + saved.id, undefined, token)).json(); assert.equal(rec.category, ''); assert.equal(rec.pinned, true); assert.equal(rec.messages[0].content, 'hello again');
+      assert.equal((await req('/api/sessions', { id: '../../escape' }, token)).status, 400);
+    });
+    await t.test('fragmented WebSocket headers do not crash the server', async () => {
+      const socket = net.connect(port, '127.0.0.1'); await once(socket, 'connect');
+      let response = ''; socket.on('data', b => response += b.toString());
+      socket.write('GET /ws?token=' + token + ' HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n');
+      try {
+        await waitFor(() => response.includes('101 Switching Protocols'));
+        socket.write(Buffer.from([0x89, 0xfe])); await new Promise(r => setTimeout(r, 40));
+        assert.equal((await req('/')).status, 200);
+        socket.write(Buffer.from([0, 2, 0, 0, 0, 0, 65, 66])); await new Promise(r => setTimeout(r, 40));
+        assert.equal((await req('/')).status, 200);
+      } finally { socket.destroy(); }
+    });
     await t.test('remaining quota blocks a provider call before spending', async () => {
       const me = await (await req('/api/auth/me', undefined, token)).json();
       const updated = await fetch(base + '/api/users/' + uid, { method: 'PUT', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ quota: me.used + 100 }) }); assert.equal(updated.status, 200);
@@ -103,7 +131,7 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
         const next = spawn(process.execPath, ['--import', path.join(root, 'test/mock-provider.js'), 'server.js'], { cwd: dir, env: { ...env, ...overrides }, stdio: 'ignore' });
         try {
           await waitFor(async () => { try { return (await req('/')).status === 200; } catch { return false; } });
-          await login(); const before = fs.readFileSync(log, 'utf8');
+          await login(); assert.ok((await (await req('/api/categories', undefined, token)).json()).includes('ว่าง')); const before = fs.readFileSync(log, 'utf8');
           const r = await req('/api/llm', { messages: [{ role: 'user', content: 'daily-cap' }] }, token); assert.equal(r.status, 403);
           assert.equal(fs.readFileSync(log, 'utf8'), before);
         } finally { next.kill('SIGTERM'); if (next.exitCode === null) await once(next, 'exit'); }

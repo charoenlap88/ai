@@ -10,6 +10,15 @@ Menu.setApplicationMenu(Menu.buildFromTemplate([
   { role: 'editMenu' }, // undo/redo/cut/copy/paste/selectAll + accelerator
 ]));
 let win, tray, quitting = false;
+const local = require('./local-tools.js').createLocalTools();
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+function trusted(event) {
+  if (!win || event.sender !== win.webContents || new URL(event.senderFrame.url).origin !== new URL(SERVER).origin) throw new Error('ไม่อนุญาตให้เรียกเครื่องมือจากหน้านี้');
+}
+for (const [channel, action] of Object.entries({ 'local-list': a => local.listDir(a.root, a.path), 'local-read': a => local.readFile(a.root, a.path), 'local-write': a => local.writeFile(a.root, a.path, a.content, a.append), 'local-run': a => local.runCommand(a.root, a.command), 'local-cancel': () => local.cancelCommand() })) {
+  ipcMain.handle(channel, (event, args = {}) => { trusted(event); return action(args); });
+}
 const TRAY_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAaklEQVR4nO3VTQoAIQiA0S7YSbr/ulZBBFH+paIfuEweTDNTautdc0oCEkA5PIsJ2IsFOPUFcEsU8JoIABorABsZwBUYIJUfgPojMHMJzbyGUARkp69P8Q2B2eXzd2wCsCIoO3wDOCYBCRhij9xuNH6MygAAAABJRU5ErkJggg==';
 function createTray() {
   tray = new Tray(nativeImage.createFromDataURL(TRAY_ICON));
@@ -21,7 +30,7 @@ function createTray() {
   ]));
   tray.on('click', () => { win.isVisible() ? win.hide() : (win.show(), win.focus()); });
 }
-app.on('before-quit', () => { quitting = true; });
+app.on('before-quit', () => { quitting = true; local.cancelCommand(); });
 
 // Desktop OAuth client (installed app) — secret ของ desktop client ไม่ถือเป็นความลับตามสเปค Google
 const GA = { clientId: '435463760499-kkf0uj2t7i5jb14md609abd15i41jte5.apps.googleusercontent.com', clientSecret: 'INJECT_AT_BUILD' };
@@ -30,11 +39,13 @@ const GA = { clientId: '435463760499-kkf0uj2t7i5jb14md609abd15i41jte5.apps.googl
 ipcMain.handle('google-login', () => new Promise((resolve, reject) => {
   if (GA.clientId.startsWith('PUT_')) return reject(new Error('ยังไม่ได้ตั้ง Desktop OAuth client'));
   const verifier = crypto.randomBytes(32).toString('base64url');
+  const state = crypto.randomBytes(24).toString('hex');
   const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
   let redirect, done = false;
   const server = http.createServer(async (req, res) => {
     const q = new URL(req.url, 'http://127.0.0.1').searchParams;
     const code = q.get('code'), err = q.get('error');
+    if ((code || err) && q.get('state') !== state) { res.writeHead(400); res.end('Invalid OAuth state'); return; }
     if (!code && !err) { res.statusCode = 204; res.end(); return; } // เช่น favicon — เพิกเฉย รอ callback จริง
     res.setHeader('content-type', 'text/html; charset=utf-8');
     res.end('<body style="font-family:sans-serif;background:#0f1117;color:#e6e8ef;text-align:center;padding-top:64px"><h2>' + (code ? 'ล็อกอินสำเร็จ ✓' : 'ล็อกอินไม่สำเร็จ') + '</h2><p>กลับไปที่แอป AI Agent ได้เลย · ปิดหน้านี้ได้</p></body>');
@@ -45,6 +56,7 @@ ipcMain.handle('google-login', () => new Promise((resolve, reject) => {
     try {
       const tok = await fetch('https://oauth2.googleapis.com/token', {
         method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        signal: AbortSignal.timeout(20000),
         body: new URLSearchParams({ code, client_id: GA.clientId, client_secret: GA.clientSecret, redirect_uri: redirect, grant_type: 'authorization_code', code_verifier: verifier }),
       }).then(r => r.json());
       if (!tok.id_token) return reject(new Error('แลก token ไม่สำเร็จ: ' + (tok.error_description || tok.error || '')));
@@ -55,20 +67,23 @@ ipcMain.handle('google-login', () => new Promise((resolve, reject) => {
     redirect = `http://127.0.0.1:${server.address().port}`;
     shell.openExternal('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
       client_id: GA.clientId, redirect_uri: redirect, response_type: 'code',
-      scope: 'openid email profile', code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account',
+      scope: 'openid email profile', state, code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account',
     }).toString());
   });
   setTimeout(() => { if (done) return; done = true; try { server.close(); } catch {} reject(new Error('หมดเวลา 3 นาที')); }, 180000);
 }));
 function createWindow() {
   win = new BrowserWindow({
-    width: 1040, height: 740, backgroundColor: '#0f1117', autoHideMenuBar: true,
-    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: false, preload: path.join(__dirname, 'preload.js') }, // sandbox:false → preload ใช้ node:fs/child_process ได้ (สร้าง window.desktop) — Electron 33 ตั้ง sandbox:true default
+    width: 1280, height: 860, minWidth: 760, minHeight: 600, show: false, backgroundColor: '#11131b', autoHideMenuBar: true, title: 'AI Agent',
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.js') }, // Async IPC keeps the sandboxed renderer responsive.
   });
-  win.webContents.session.clearCache().finally(() => win.loadURL(SERVER)); // ล้าง cache ก่อนโหลด → ได้ UI เว็บล่าสุดเสมอ (กันหน้าเก่าค้าง)
+  win.once('ready-to-show', () => { win.show(); });
+  win.loadURL(SERVER); // ล้าง cache ก่อนโหลด → ได้ UI เว็บล่าสุดเสมอ (กันหน้าเก่าค้าง)
   win.webContents.on('did-fail-load', (e, code, desc) => { if (code !== -3) win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<body style="font-family:sans-serif;background:#0f1117;color:#e6e8ef;text-align:center;padding-top:80px"><h2>เชื่อมต่อ ' + SERVER + ' ไม่ได้</h2><p>' + desc + '</p><p>ตรวจอินเทอร์เน็ตแล้วเปิดโปรแกรมใหม่</p></body>')); });
   // เปิดลิงก์ภายนอก (target=_blank) ในเบราว์เซอร์ระบบ ไม่ใช่ในแอป
-  win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (event, url) => { if (new URL(url).origin !== new URL(SERVER).origin) { event.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url); } });
+  win.on('unresponsive', () => { local.cancelCommand(); });
   win.on('close', e => { if (!quitting) { e.preventDefault(); win.hide(); } }); // ปิดหน้าต่าง = ยุบลง system tray
 }
 let manualCheck = false;
@@ -109,7 +124,8 @@ ipcMain.handle('tts-voices', () => { try { return tts.voices(); } catch { return
 app.whenReady().then(() => { createWindow(); createTray(); checkUpdates(); });
 app.on('window-all-closed', () => {}); // ไม่ quit — อยู่ใน system tray ต่อ
 app.on('activate', () => { if (win) { win.show(); win.focus(); } });
-ipcMain.handle('pick-folder', async () => {
+ipcMain.handle('pick-folder', async (event) => {
+  trusted(event);
   const r = await dialog.showOpenDialog({ properties: ['openDirectory'] });
-  return r.canceled ? null : r.filePaths[0];
+  return r.canceled ? null : local.selectRoot(r.filePaths[0]);
 });

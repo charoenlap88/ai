@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="AI Agent">
 <script src="https://accounts.google.com/gsi/client" async></script>
-<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+
 <style>
   :root{--pri:#4d6bff;--app-bg:#0f1117;--text:#e6e8ef;--font:system-ui,-apple-system,"Segoe UI",sans-serif;--fs-msg:14px;--fs-ui:13px;font-family:var(--font)}
   *{box-sizing:border-box}
@@ -165,57 +165,54 @@
   .badge2.approved{background:#12341f;color:#7fd0a0}.badge2.pending{background:#3a3410;color:#ffcf8a}.badge2.disabled{background:#3a1414;color:#ff8a8a}
   .modal .mfoot{padding:12px 16px;border-top:1px solid #262a38;display:flex;gap:8px;justify-content:flex-end}
 </style>
+<link rel="stylesheet" href="/app.css?v=2">
 </head>
 <body>
 <div id="backdrop" onclick="toggleSide(false)"></div>
-<aside class="side">
-  <div class="sec"><button class="btn pri full" onclick="newChat()">+ แชทใหม่</button>
-    <button class="btn full" style="margin-top:6px;display:flex;align-items:center;justify-content:center;gap:7px" onclick="openSched()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg> งานตามเวลา</button>
+<aside class="side" inert>
+  <a class="brand" href="/" aria-label="AI Agent หน้าหลัก"><span class="brand-mark">✦</span><span>AI Agent<small>YOUR EVERYDAY COPILOT</small></span></a>
+  <div class="side-actions"><button class="new-chat" onclick="newChat()"><span>＋</span> แชตใหม่ <kbd>⌘ K</kbd></button>
+    <button class="nav-link" onclick="openSched()"><span data-icon="clock"></span> งานตามเวลา</button>
   </div>
-  <div class="lbl" style="padding:8px 12px 0">ประวัติ</div>
-  <div style="padding:2px 10px 4px"><input id="sessSearch" placeholder="ค้นหาประวัติ..." oninput="loadSessions()" style="width:100%;background:#12141d;border:1px solid #2a2f42;color:#fff;border-radius:9px;padding:7px 11px;font:inherit;font-size:12.5px"></div>
-  <div class="sess" id="sessList"></div>
+  <div class="search-wrap"><span data-icon="search"></span><input id="sessSearch" aria-label="ค้นหาแชต" placeholder="ค้นหาแชต..." oninput="renderSessions()"><kbd>⌘ F</kbd></div>
+  <nav class="chat-nav" aria-label="ตัวกรองแชต"><button id="filterAll" class="nav-link active" onclick="filterChats('all')"><span data-icon="chat"></span> แชตทั้งหมด <span id="allCount" class="nav-count">0</span></button><button id="filterPinned" class="nav-link" onclick="filterChats('pinned')"><span data-icon="pin"></span> ปักหมุด <span id="pinCount" class="nav-count">0</span></button></nav>
+  <div class="section-heading"><span>หมวดหมู่</span><button class="icon-btn" onclick="createCategory()" title="สร้างหมวดหมู่" aria-label="สร้างหมวดหมู่">＋</button></div>
+  <div id="categoryNav" class="category-nav"></div>
+  <div class="section-heading history-heading"><span id="historyLabel">แชตล่าสุด</span><span id="historyCount"></span></div>
+  <div class="sess" id="sessList" aria-label="รายการแชต"></div>
   <div class="userzone">
     <div class="usermenu" id="userMenu"></div>
     <button class="userbtn" id="userbtn" onclick="toggleUserMenu()"></button>
   </div>
 </aside>
 
-<div class="main">
-  <header style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-    <button class="hamb" onclick="toggleSide()" aria-label="เมนู"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
-    <span>AI Agent</span>
-    <button id="agentChip" onclick="openAgents()" title="เลือก/จัดการ Agent" style="background:#1a1e2b;border:1px solid #2a2f42;color:#cdd3e6;font-size:12.5px;padding:5px 11px;border-radius:20px;cursor:pointer;font-weight:400">🎭 ทั่วไป ▾</button>
-    <span class="dlwrap" style="display:flex;gap:8px;align-items:center;margin-left:auto">
-      <span class="dllabel" style="font-size:12px;color:#8a90a6">โหลดลงเครื่อง:</span>
-      <a href="/downloads/AI-Agent-win-setup.exe" style="text-decoration:none;background:#1a1e2b;border:1px solid #2a2f42;color:#cdd3e6;font-size:12.5px;padding:6px 12px;border-radius:8px;white-space:nowrap"> Windows</a>
-      <a href="/downloads/AI-Agent-mac.dmg" style="text-decoration:none;background:#1a1e2b;border:1px solid #2a2f42;color:#cdd3e6;font-size:12.5px;padding:6px 12px;border-radius:8px;white-space:nowrap"> macOS</a>
-    </span>
-    <button id="taskHeaderBtn" onclick="openTasks()" title="แผงงาน (Tasks)" style="position:relative;margin-left:auto;background:#1a1e2b;border:1px solid #2a2f42;color:#cdd3e6;padding:6px 9px;border-radius:9px;cursor:pointer;display:flex;align-items:center;flex:none">
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-      <span id="taskBadge" style="display:none;position:absolute;top:-7px;right:-7px;background:var(--pri);color:#fff;border-radius:10px;font-size:10px;min-width:17px;text-align:center;padding:1px 4px;line-height:15px"></span>
-    </button>
+<div class="main" inert>
+  <header class="app-header">
+    <button class="hamb icon-btn" onclick="toggleSide()" aria-label="เปิดเมนู">☰</button>
+    <div class="header-context"><div class="header-eyebrow"><span class="status-dot"></span><span id="connectionLabel">พร้อมทำงาน</span></div><h1 id="chatTitle">พื้นที่สำหรับทุกไอเดีย</h1></div>
+    <div class="header-actions"><button id="agentChip" onclick="openAgents()" title="เลือกผู้ช่วย"></button><button class="icon-btn tools-toggle" id="toolsToggle" onclick="toggleTools()" aria-label="เครื่องมือโปรเจกต์" aria-expanded="false"><span data-icon="gear"></span></button><button class="download-trigger" onclick="openDownloads()" aria-label="ดาวน์โหลดแอป"><span data-icon="download"></span><span>ดาวน์โหลดแอป</span></button><button class="icon-btn" id="taskHeaderBtn" onclick="openTasks()" title="แผนงาน" aria-label="แผนงาน"><span data-icon="check"></span><span id="taskBadge" style="display:none"></span></button></div>
   </header>
-  <div class="warn" id="warnBar">⚠️ AI อ่าน/แก้ไฟล์ + เข้าเน็ตได้ · แก้ไฟล์ต้องติ๊กอนุญาต · backup ที่ .ds-backups/ · localhost เท่านั้น</div>
+  <div class="warn" id="warnBar">เครื่องมือโปรเจกต์ · เลือกสิทธิ์ที่ต้องการก่อนให้ผู้ช่วยทำงานกับไฟล์</div>
   <div class="ctrl" id="ctrlBar">
-    <label style="display:inline-flex;align-items:center;gap:5px"><input type="checkbox" id="allowWrite" checked> <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg> อนุญาตให้แก้ไฟล์</label>
+    <label style="display:inline-flex;align-items:center;gap:5px"><input type="checkbox" id="allowWrite"> <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg> อนุญาตให้แก้ไฟล์</label>
     <label style="color:#ffb98a;display:inline-flex;align-items:center;gap:5px"><input type="checkbox" id="allowShell"> <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6-6-6"/><path d="M12 19h8"/></svg> อนุญาตรันคำสั่ง (อันตราย)</label>
   </div>
-  <div id="chat"><div class="hint">พิมพ์สั่งงาน เช่น "อ่าน server.js สรุปให้หน่อย" · "ค้นเน็ตว่า X คืออะไร" · (เปิดแก้ไฟล์) "เพิ่ม endpoint /ping"</div></div>
+  <div id="chat" role="log" aria-label="บทสนทนา"></div>
   <button id="scrollBtn" onclick="$('chat').scrollTo({top:1e9,behavior:'smooth'})" title="ลงล่างสุด"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></button>
   <div class="folderbar" id="folderBar">
     <span class="fb-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="fb-path" id="rootbox">...</span>
     <button class="fb-btn" onclick="openBrowse()">เปลี่ยนโฟลเดอร์</button>
   </div>
   <div id="attachBar" style="display:none;padding:7px 16px;background:#141722;border-top:1px solid #262a38;font-size:12.5px;color:#8ab4ff"></div>
+  <div class="composer-note"><span id="activityLabel">AI อาจให้ข้อมูลคลาดเคลื่อน โปรดตรวจสอบเรื่องสำคัญ</span><span>Enter ส่ง · Shift + Enter ขึ้นบรรทัด</span></div>
   <div class="foot">
     <div id="slashMenu"></div>
     <input type="file" id="fileInp" style="display:none" onchange="attachFile(this.files[0])" accept="image/*,.pdf,.docx,.txt,.csv,.md,.json,.js,.py,.ts,.html,.css,.xml,.log">
-    <button class="send" id="promptBtn" onclick="openPrompts()" title="คลัง prompt" style="background:#1a1e2b;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h4"/></svg></button>
-    <button class="send" id="attachBtn" onclick="$('fileInp').click()" title="แนบไฟล์ (รูป/pdf/word/txt)" style="background:#1a1e2b;display:flex;align-items:center;justify-content:center"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.05 12.2 20.3a5 5 0 0 1-7.1-7.1l9.2-9.2a3.3 3.3 0 0 1 4.7 4.7l-9.2 9.2a1.7 1.7 0 0 1-2.4-2.4l8.5-8.5"/></svg></button>
-    <button class="send" id="readBtn" onclick="toggleRead()" title="อ่านคำตอบออกเสียง" style="background:#1a1e2b;display:flex;align-items:center;justify-content:center"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a9 9 0 0 1 0 14"/></svg></button>
-    <button class="send" id="modeBtn" onclick="toggleVoice()" title="สลับโหมดเสียง/พิมพ์" style="background:#1a1e2b;display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/></svg></button>
-    <textarea id="inp" placeholder="สั่งงาน... (Enter ส่ง, Shift+Enter ขึ้นบรรทัด)"></textarea>
+    <button class="ib" id="promptBtn" onclick="openPrompts()" title="คลัง prompt" style="display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h4"/></svg></button>
+    <button class="ib" id="attachBtn" onclick="$('fileInp').click()" title="แนบไฟล์ (รูป/pdf/word/txt)" style="display:flex;align-items:center;justify-content:center"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.05 12.2 20.3a5 5 0 0 1-7.1-7.1l9.2-9.2a3.3 3.3 0 0 1 4.7 4.7l-9.2 9.2a1.7 1.7 0 0 1-2.4-2.4l8.5-8.5"/></svg></button>
+    <button class="ib" id="readBtn" aria-pressed="false" onclick="toggleRead()" title="อ่านคำตอบออกเสียง" style="display:flex;align-items:center;justify-content:center"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a9 9 0 0 1 0 14"/></svg></button>
+    <button class="ib" id="modeBtn" aria-pressed="false" onclick="toggleVoice()" title="สลับโหมดเสียง/พิมพ์" style="display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/></svg></button>
+    <textarea id="inp" placeholder="ถามอะไร หรือเริ่มทำสิ่งใหม่ด้วยกัน..." aria-label="ข้อความถึง AI Agent"></textarea>
     <button class="send" id="sendBtn" onclick="send()">ส่ง</button>
     <div id="voiceBar" style="display:none;flex:1;align-items:center;gap:14px">
       <button id="micBtn" class="mic" onclick="micTap()" title="แตะเพื่อพูด">
@@ -359,19 +356,20 @@
   </div>
 </div>
 
-<div id="loginView">
-  <div class="box">
-    <h2 style="margin:0 0 4px;font-size:18px">AI Agent</h2>
+<div id="loginView" role="dialog" aria-modal="true" aria-label="เข้าสู่ระบบ AI Agent">
+  <section class="login-story" aria-label="เกี่ยวกับ AI Agent"><a class="brand" href="/"><span class="brand-mark">✦</span><span>AI Agent<small>YOUR EVERYDAY COPILOT</small></span></a><div class="login-story-content"><div class="eyebrow">A LITTLE SPARK. LIMITLESS POSSIBILITIES.</div><h2>ไอเดียของคุณ<br>ไปได้<span>ไกลกว่าเดิม</span></h2><p>คู่คิดที่ช่วยค้นคว้า เขียนโค้ด และเปลี่ยนสิ่งที่คิด<br>ให้เป็นสิ่งที่ทำได้ ในพื้นที่เดียวที่เป็นของคุณ</p><div class="login-preview"><div class="preview-top"><span class="status-dot"></span> พื้นที่สำหรับไอเดียดี ๆ <span>✦</span></div><div class="preview-question">ช่วยทำไอเดียนี้ให้เป็นแผนหน่อย</div><div class="preview-answer"><span class="mini-spark">✦</span><div>มาเริ่มจากสิ่งที่สำคัญที่สุดกัน<div class="preview-line"></div><div class="preview-line short"></div><div class="preview-tags"><span>ค้นคว้า</span><span>วางแผน</span><span>ลงมือทำ ↗</span></div></div></div></div></div><div class="login-story-footer"><span>คิดได้กว้างขึ้น ทำได้มากขึ้น</span><span>✧</span></div></section>
+  <div class="login-panel"><div class="box">
+    <div class="login-symbol">✦</div><div class="eyebrow">WELCOME TO YOUR WORKSPACE</div><h2 class="login-title">กลับมาสร้างสิ่งดี ๆ กัน</h2><p class="login-description">เข้าสู่ระบบเพื่อสานต่อไอเดียของคุณ</p>
     <div style="color:#8a90a6;font-size:12.5px;margin-bottom:16px" id="login_sub">เข้าสู่ระบบ</div>
-    <input id="lg_email" placeholder="email" autocomplete="username">
-    <div style="position:relative;margin-bottom:8px">
-      <input id="lg_pass" type="password" placeholder="password" autocomplete="current-password" style="width:100%;padding-right:44px;box-sizing:border-box;margin:0">
+    <label for="lg_email">อีเมล</label><input id="lg_email" type="email" placeholder="you@example.com" autocomplete="username" required>
+    <label for="lg_pass">รหัสผ่าน</label><div style="position:relative;margin-bottom:8px">
+      <input id="lg_pass" type="password" placeholder="กรอกรหัสผ่านของคุณ" autocomplete="current-password" style="width:100%;padding-right:44px;box-sizing:border-box;margin:0">
       <button type="button" aria-label="ดูรหัสผ่าน" onclick="pwEye(this,'lg_pass')" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;padding:6px;color:#8a90a6;display:flex;line-height:0">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
       </button>
     </div>
     <button class="btn pri" style="width:100%;margin-top:4px" id="lg_btn" onclick="doAuth()">เข้าสู่ระบบ</button>
-    <div id="lg_msg" style="font-size:12.5px;margin-top:8px"></div>
+    <div id="lg_msg" role="status" aria-live="polite" style="font-size:12.5px;margin-top:8px"></div>
     <div style="font-size:12.5px;margin-top:12px;color:#8a90a6">
       <span id="lg_toggle_txt">ยังไม่มีบัญชี?</span> <a onclick="toggleReg()" style="color:#8ab4ff;cursor:pointer" id="lg_toggle">สมัครสมาชิก</a>
     </div>
@@ -379,8 +377,12 @@
       <div style="display:flex;align-items:center;gap:8px;color:#5a6078;font-size:11.5px;margin-bottom:12px"><span style="flex:1;height:1px;background:#2a2f42"></span>หรือ<span style="flex:1;height:1px;background:#2a2f42"></span></div>
       <div id="gbtn" style="display:flex;justify-content:center"></div>
     </div>
-  </div>
+    <div class="login-footnote"><span class="status-dot"></span> พื้นที่ทำงานที่เก็บทุกบทสนทนาไว้ด้วยกัน</div>
+  </div><div class="login-bottom">AI Agent <button onclick="openDownloads()">ดาวน์โหลดแอป ↗</button></div></div>
 </div>
+
+<div class="overlay" id="ovDownloads" onclick="if(event.target===this)closeDownloads()"><div class="modal downloads-modal" role="dialog" aria-modal="true" aria-labelledby="downloadTitle"><div class="modal-heading"><div><div class="eyebrow">TAKE YOUR IDEAS WITH YOU</div><h2 id="downloadTitle">ผู้ช่วยของคุณ บนเดสก์ท็อป</h2><p>ทำงานกับไฟล์ในเครื่อง และกลับมาคุยต่อได้ทุกเวลา</p></div><button class="icon-btn" onclick="closeDownloads()" aria-label="ปิดหน้าดาวน์โหลด">✕</button></div><div class="download-cards"><a class="download-card" href="/downloads/AI-Agent-mac.dmg"><span class="platform-icon">⌘</span><strong>ดาวน์โหลดสำหรับ macOS</strong><span>Apple Silicon และ Intel</span><small id="macFileInfo">ไฟล์ .dmg</small><span class="download-arrow">↗</span></a><a class="download-card" href="/downloads/AI-Agent-win-setup.exe"><span class="platform-icon">⊞</span><strong>ดาวน์โหลดสำหรับ Windows</strong><span>ติดตั้งแล้วพร้อมใช้งาน</span><small id="winFileInfo">ไฟล์ .exe</small><span class="download-arrow">↗</span></a></div><div class="download-footer"><span id="releaseVersion">กำลังตรวจเวอร์ชันล่าสุด...</span><span>แชตเดียวกัน ทุกอุปกรณ์</span></div></div></div>
+<div class="overlay" id="ovCategory" onclick="if(event.target===this)closeCategoryPicker()"><div class="modal category-picker" role="dialog" aria-modal="true" aria-labelledby="categoryTitle"><div class="modal-heading"><div><div class="eyebrow">KEEP THINGS TOGETHER</div><h2 id="categoryTitle">ย้ายไปหมวดหมู่</h2></div><button class="icon-btn" onclick="closeCategoryPicker()" aria-label="ปิด">✕</button></div><div id="categoryChoices" class="category-choices"></div><div class="mfoot"><button class="btn" onclick="createCategory(true)">＋ สร้างหมวดหมู่ใหม่</button></div></div></div>
 
 <div class="overlay" id="ovAdmin" onclick="if(event.target===this)$('ovAdmin').classList.remove('on')">
   <div class="modal" style="width:min(920px,95vw);height:88vh;max-height:88vh">
@@ -396,9 +398,10 @@ let authToken = localStorage.getItem('dsauth') || '', me = null, regMode = false
 const _fetch = window.fetch.bind(window);
 window.fetch = (url, opts = {}) => { // แนบ token ให้ทุก /api
   if (typeof url === 'string' && url.indexOf('/api/') === 0 && authToken) opts.headers = { ...(opts.headers || {}), authorization: 'Bearer ' + authToken };
+  if(typeof url==='string'&&url.startsWith('/api/')&&!opts.signal)opts.signal=AbortSignal.timeout(url==='/api/chat'||url==='/api/llm'?130000:20000);
   return _fetch(url, opts);
 };
-const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // render markdown แบบเบาๆ: code block + inline code/path พร้อมปุ่มคัดลอก
 function inlineFmt(s){ return esc(s)
   .replace(/!\[[^\]]*\]\((https?:\/\/[^\s)]+)\)/g, '<span class="imgwrap"><span class="imgspin">กำลังสร้างรูป...</span><img src="$1" class="chatimg" style="display:none" loading="eager" onload="imgLoaded(this)" onerror="imgErr(this)" onclick="zoomImg(this.src)"></span>')
@@ -416,11 +419,15 @@ function fmt(text){
 function optionsDiv(code){ const opts=code.split('\n').map(l=>l.trim().replace(/^[-*\d.)\s]+/,'').trim()).filter(Boolean);
   return '<div class="opts">'+opts.map(o=>`<button class="optbtn" onclick="pickOption(this)">${esc(o)}</button>`).join('')+'</div>'; }
 function pickOption(b){ if(genController) return; $('inp').value=b.textContent; send(); }
-let mermaidInit=false;
-function renderMermaid(el){
-  const nodes=[...el.querySelectorAll('.mermaid[data-src]')]; if(!nodes.length) return;
-  nodes.forEach(d=>{ try{ d.textContent=decodeURIComponent(escape(atob(d.dataset.src))); d.removeAttribute('data-src'); }catch{} });
-  if(window.mermaid){ if(!mermaidInit){ try{ mermaid.initialize({startOnLoad:false,theme:'dark',securityLevel:'loose'}); }catch{} mermaidInit=true; } try{ mermaid.run({nodes}); }catch{} }
+let mermaidReady;
+async function renderMermaid(el){
+  const nodes=[...el.querySelectorAll('.mermaid[data-src]')];if(!nodes.length)return;
+  try{
+    if(!mermaidReady)mermaidReady=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js';script.onload=()=>{mermaid.initialize({startOnLoad:false,theme:'dark',securityLevel:'strict'});resolve();};script.onerror=()=>{mermaidReady=null;reject(new Error('โหลดแผนภาพไม่สำเร็จ'));};document.head.append(script);});
+    await mermaidReady;
+    const live=nodes.filter(d=>d.isConnected);live.forEach(d=>{d.textContent=decodeURIComponent(escape(atob(d.dataset.src)));d.removeAttribute('data-src');});
+    if(live.length)await mermaid.run({nodes:live});
+  }catch{nodes.forEach(d=>{try{d.textContent=decodeURIComponent(escape(atob(d.dataset.src)));}catch{}});}
 }
 function copyCode(btn){ navigator.clipboard.writeText(decodeURIComponent(btn.dataset.c)); const o = btn.textContent; btn.textContent = '✅ คัดลอกแล้ว'; setTimeout(() => btn.textContent = o, 1200); }
 // ---- รูปภาพ: loading / zoom / download ----
@@ -437,44 +444,89 @@ async function openBrowse(path){ const d = await fetch('/api/browse?path='+encod
 function closeBrowse(){ $('ov').classList.remove('on'); }
 function useFolder(){ currentRoot=browsePath; renderRoot(); closeBrowse(); } // ตั้ง root ของ session ปัจจุบัน (ไม่ global)
 
-// ---- sessions ----
-let _sessions=[];
-async function loadSessions(){ let list = await fetch('/api/sessions').then(r=>r.json()); _sessions=list;
-  const q=($('sessSearch')?$('sessSearch').value.trim().toLowerCase():''); if(q) list=list.filter(s=>(s.title||'').toLowerCase().includes(q));
-  const pinned=list.filter(s=>s.pinned), rest=list.filter(s=>!s.pinned), cats={};
-  rest.forEach(s=>{ const c=s.category||''; (cats[c]=cats[c]||[]).push(s); });
-  let html='';
-  if(pinned.length) html+=`<div class="catlbl">${ic('pin',12)} ปักหมุด</div>`+pinned.map(renderSItem).join('');
-  Object.keys(cats).filter(c=>c).sort().forEach(c=>{ html+=`<div class="catlbl">${ic('tag',12)} ${esc(c)}</div>`+cats[c].map(renderSItem).join(''); });
-  if(cats['']&&cats[''].length) html+=(Object.keys(cats).filter(c=>c).length||pinned.length?`<div class="catlbl">ทั่วไป</div>`:'')+cats[''].map(renderSItem).join('');
-  $('sessList').innerHTML = html || '<div class="hint" style="font-size:12px;padding:10px">ยังไม่มีประวัติ</div>'; }
-function renderSItem(s){ return `<div class="sitem ${s.id===currentId?'active':''}" onclick="loadSession('${s.id}')">
-    <span class="t" title="ดับเบิลคลิกเพื่อเปลี่ยนชื่อ" ondblclick="event.stopPropagation();renameSession('${s.id}')">${s.mine?'':ic('users',13)+' '}${esc(s.title)}</span>
-    ${s.mine
-      ? `<span class="x" title="ปักหมุด" onclick="event.stopPropagation();togglePin('${s.id}',${s.pinned})" style="${s.pinned?'color:#ffce5a;opacity:1':''}">${ic('pin',14)}</span><span class="x" title="หมวดหมู่" onclick="event.stopPropagation();setCategory('${s.id}')">${ic('tag',14)}</span><span class="x" title="แชร์" onclick="event.stopPropagation();shareSession('${s.id}')">${ic('userplus',14)}</span><span class="x" title="ลบ" onclick="event.stopPropagation();delSession('${s.id}')">✕</span>`
-      : `<span class="x" title="แชร์กับฉัน${s.canEdit?' (แก้ได้)':' (ดูอย่างเดียว)'}">${s.canEdit?ic('edit',14):ic('eye',14)}</span>`}
-  </div>`; }
-async function togglePin(id,pinned){ await fetch('/api/sessions/'+id+'/meta',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({pinned:!pinned})}); loadSessions(); }
-async function setCategory(id){ const cur=(_sessions.find(s=>s.id===id)||{}).category||'';
-  const cats=[...new Set(_sessions.map(s=>s.category).filter(Boolean))];
-  const c=await promptBox('ใส่ชื่อหมวดหมู่ (เว้นว่าง=เอาออก)'+(cats.length?'\nที่มีอยู่: '+cats.join(', '):''), cur, 'หมวดหมู่'); if(c===null)return;
-  await fetch('/api/sessions/'+id+'/meta',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({category:c.trim()})}); loadSessions(); }
-async function shareSession(id){
-  const email=await promptBox('แชร์ session ให้ (อีเมลผู้ใช้ในระบบ):','','แชร์แชท'); if(!email)return;
-  const canEdit=await confirmBox('ให้สิทธิ์แก้ไขด้วยไหม?\n\nตกลง = แก้ไขได้ · ยกเลิก = ดูอย่างเดียว','สิทธิ์การแชร์');
-  const d=await fetch('/api/sessions/'+id+'/share',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,canEdit})}).then(r=>r.json());
-  alertBox(d.error?('แชร์ไม่สำเร็จ: '+d.error):('แชร์ให้ '+email+' แล้ว ('+(canEdit?'แก้ไขได้':'ดูอย่างเดียว')+')'));
+// ---- sessions / categories ----
+let _sessions=[], _categories=[], chatFilter='all', listLimit=60, categoryTarget=null, chatEpoch=0, sessionLoad=0, listLoad=0;
+async function api(url, body, method){
+  const r=await fetch(url,{method:method||(body===undefined?'GET':'POST'),headers:{'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+  const d=await r.json();
+  if(!r.ok){ if(r.status===401){ authToken='';localStorage.removeItem('dsauth');$('loginView').style.display='flex';document.querySelector('.side').inert=true;document.querySelector('.main').inert=true; } throw new Error(d.error||'ทำรายการไม่สำเร็จ'); }
+  return d;
 }
-async function loadSession(id){ toggleSide(false); const d = await fetch('/api/sessions/'+id).then(r=>r.json()); history = d.messages||[]; thoughts = d.thoughts||{}; currentId = id; currentRoot = d.root||defaultRoot; renderRoot(); renderHistory(); loadSessions(); }
-async function delSession(id){ if(!await confirmBox('ลบแชทนี้?','ลบแชท'))return; await fetch('/api/sessions/'+id,{method:'DELETE'}); if(id===currentId) newChat(); loadSessions(); }
-function welcome(){ const qs=['สรุปข่าว AI ล่าสุด','เขียนโค้ด Python อ่านไฟล์ CSV','สร้างรูป: แมวน่ารักใส่หมวก','วาด flowchart การสมัครสมาชิก','สร้างไฟล์ Excel รายชื่อพนักงาน 5 คน']; return '<div style="margin:auto;text-align:center;max-width:600px"><div class="hint" style="margin:0 0 14px">👋 พิมพ์สั่งงานได้เลย หรือลองกดตัวอย่าง:</div><div class="qschips">'+qs.map(t=>`<button class="qschip" onclick="qsUse(this)" data-t="${esc(t)}">${esc(t)}</button>`).join('')+'</div></div>'; }
-function qsUse(b){ $('inp').value=b.dataset.t; $('inp').focus(); }
-function newChat(){ toggleSide(false); history=[]; thoughts={}; currentId=null; currentRoot=defaultRoot; renderRoot(); $('chat').innerHTML=welcome(); loadSessions(); }
-async function saveSession(){ const title = (history.find(m=>m.role==='user')||{}).content || 'แชทใหม่'; const d = await fetch('/api/sessions',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:currentId,title,messages:history,thoughts,root:currentRoot})}).then(r=>r.json()); currentId = d.id; loadSessions(); }
+async function loadSessions(){
+  const seq=++listLoad;
+  try{ const [sessions,categories]=await Promise.all([api('/api/sessions'),api('/api/categories')]); if(seq!==listLoad)return; _sessions=sessions; _categories=categories; renderSessions(); }
+  catch(e){ if(seq===listLoad){ $('sessList').innerHTML='<div class="empty-list">โหลดแชตไม่สำเร็จ<br><button class="btn" onclick="loadSessions()">ลองอีกครั้ง</button></div>'; toast(e.message); } }
+}
+function filterChats(filter){chatFilter=filter;listLimit=60;renderSessions();}
+function renderSessions(){
+  const q=$('sessSearch').value.trim().toLocaleLowerCase();
+  let list=_sessions.filter(s=>(s.title||'').toLocaleLowerCase().includes(q));
+  if(chatFilter==='pinned')list=list.filter(s=>s.pinned);
+  if(chatFilter.startsWith('category:'))list=list.filter(s=>s.category===chatFilter.slice(9));
+  $('filterAll').classList.toggle('active',chatFilter==='all');$('filterPinned').classList.toggle('active',chatFilter==='pinned');
+  $('allCount').textContent=_sessions.length;$('pinCount').textContent=_sessions.filter(s=>s.pinned).length;
+  $('historyLabel').textContent=chatFilter==='pinned'?'แชตที่ปักหมุด':chatFilter.startsWith('category:')?chatFilter.slice(9):'แชตล่าสุด';$('historyCount').textContent=list.length||'';
+  $('categoryNav').replaceChildren();
+  for(const category of _categories){
+    const row=document.createElement('div');row.className='category-row';
+    const b=document.createElement('button');b.className='nav-link'+(chatFilter==='category:'+category?' active':'');b.innerHTML=ic('folder',15)+'<span class="category-name">'+esc(category)+'</span><span class="nav-count">'+_sessions.filter(s=>s.category===category).length+'</span>';b.onclick=()=>filterChats('category:'+category);
+    const more=document.createElement('button');more.className='icon-btn';more.textContent='⋯';more.setAttribute('aria-label','จัดการหมวดหมู่ '+category);more.onclick=e=>categoryMenu(e,category);row.append(b,more);$('categoryNav').append(row);
+  }
+  if(!_categories.length)$('categoryNav').innerHTML='<div class="category-empty">จัดไอเดียให้เป็นที่เป็นทาง<br>กด + เพื่อสร้างหมวดหมู่แรก</div>';
+  const pinned=list.filter(s=>s.pinned),recent=list.filter(s=>!s.pinned),ordered=[...pinned,...recent].slice(0,listLimit);
+  let html='',lastPinned=null;
+  for(const s of ordered){ if(chatFilter==='all'&&!q&&s.pinned!==lastPinned){ if(s.pinned)html+='<div class="catlbl">'+ic('pin',11)+' ปักหมุด</div>';else if(pinned.length)html+='<div class="catlbl">ล่าสุด</div>';lastPinned=s.pinned; } html+=renderSItem(s); }
+  if(ordered.length<list.length)html+='<button class="history-more" onclick="listLimit+=60;renderSessions()">แสดงเพิ่มเติม</button>';
+  $('sessList').innerHTML=html||'<div class="empty-list"><span>'+ic('chat',25)+'</span>'+(q?'ไม่พบแชตที่ค้นหา':'ยังไม่มีแชตในพื้นที่นี้')+'<br>เริ่มบทสนทนาใหม่ได้เลย</div>';
+  syncChatTitle();
+}
+function renderSItem(s){return `<div class="sitem ${s.id===currentId?'active':''}"><button class="session-open" data-session="${esc(s.id)}" title="${esc(s.title)}"><span class="session-icon">${ic(s.mine?'chat':'users',14)}</span><span class="t">${esc(s.title)}</span></button>${s.mine?`<button class="icon-btn row-action ${s.pinned?'pinned':''}" data-pin="${esc(s.id)}" aria-label="${s.pinned?'เลิกปักหมุด':'ปักหมุด'} ${esc(s.title)}" title="${s.pinned?'เลิกปักหมุด':'ปักหมุด'}">${ic('pin',13)}</button>`:''}<button class="icon-btn row-action" data-menu="${esc(s.id)}" aria-label="ตัวเลือกแชต ${esc(s.title)}" title="ตัวเลือกแชต">⋯</button></div>`;}
+$('sessList').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const id=b.dataset.session||b.dataset.pin||b.dataset.menu;if(b.dataset.session)loadSession(id);if(b.dataset.pin)togglePin(id,!!_sessions.find(s=>s.id===id)?.pinned);if(b.dataset.menu)sessionMenu(e,id);});
+function showMenu(event,items){
+  closeMenu();event.stopPropagation();const menu=document.createElement('div');menu.className='popover';menu.id='chatPopover';menu.setAttribute('role','menu');
+  for(const item of items){const b=document.createElement('button');b.setAttribute('role','menuitem');b.className=item.danger?'danger':'';b.innerHTML=ic(item.icon||'chat',14)+esc(item.label);b.onclick=()=>{closeMenu();Promise.resolve(item.action()).catch(e=>toast(e.message));};menu.append(b);}
+  document.body.append(menu);const r=(event.target.closest('button')||event.currentTarget).getBoundingClientRect();menu.style.left=Math.min(innerWidth-menu.offsetWidth-12,Math.max(12,r.right+5))+'px';menu.style.top=Math.max(12,Math.min(innerHeight-menu.offsetHeight-12,r.top))+'px';menu.querySelector('button')?.focus();
+}
+function closeMenu(){const m=$('chatPopover');if(m){m.remove();}}
+document.addEventListener('click',e=>{if(!e.target.closest('.popover'))closeMenu();});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu();});
+function sessionMenu(e,id){const s=_sessions.find(s=>s.id===id);if(!s)return;const items=[];if(s.mine)items.push({label:s.pinned?'เลิกปักหมุด':'ปักหมุดแชต',icon:'pin',action:()=>togglePin(id,s.pinned)},{label:'ย้ายไปหมวดหมู่',icon:'folder',action:()=>setCategory(id)});if(s.canEdit)items.push({label:'เปลี่ยนชื่อแชต',icon:'edit',action:()=>renameSession(id)});if(s.mine)items.push({label:'แชร์บทสนทนา',icon:'userplus',action:()=>shareSession(id)},{label:'ลบแชต',icon:'ban',danger:true,action:()=>delSession(id)});if(!items.length)items.push({label:'แชร์ให้คุณแบบอ่านอย่างเดียว',icon:'eye',action:()=>{}});showMenu(e,items);}
+async function togglePin(id,pinned){try{await api('/api/sessions/'+id+'/meta',{pinned:!pinned});const s=_sessions.find(s=>s.id===id);if(s)s.pinned=!pinned;renderSessions();toast(pinned?'เลิกปักหมุดแล้ว':'ปักหมุดแชตแล้ว');}catch(e){toast(e.message);}}
+function categoryMenu(e,name){showMenu(e,[{label:'เปลี่ยนชื่อหมวดหมู่',icon:'edit',action:async()=>{const next=await promptBox('ตั้งชื่อใหม่ให้หมวดหมู่นี้',name,'เปลี่ยนชื่อหมวดหมู่');if(next===null||!next.trim()||next.trim()===name)return;await api('/api/categories',{name,newName:next.trim()},'PATCH');if(chatFilter==='category:'+name)chatFilter='category:'+next.trim();await loadSessions();}},{label:'ลบหมวดหมู่',icon:'ban',danger:true,action:async()=>{if(!await confirmBox('แชตจะยังอยู่ในแชตทั้งหมด ไม่ถูกลบไปด้วย','ลบหมวดหมู่ '+name+'?'))return;await api('/api/categories',{name},'DELETE');if(chatFilter==='category:'+name)chatFilter='all';await loadSessions();}}]);}
+async function createCategory(assign=false){try{const name=await promptBox('เช่น งานส่วนตัว งานวิจัย หรือไอเดียใหม่','','สร้างหมวดหมู่',{ph:'ชื่อหมวดหมู่'});if(!name?.trim())return;const d=await api('/api/categories',{name:name.trim()});_categories=d.categories;if(assign&&categoryTarget){await assignCategory(name.trim());}else{filterChats('category:'+name.trim());toast('สร้างหมวดหมู่แล้ว');}}catch(e){toast(e.message);}}
+function setCategory(id){categoryTarget=id;renderCategoryPicker();$('ovCategory').classList.add('on');}
+function renderCategoryPicker(){const current=_sessions.find(s=>s.id===categoryTarget)?.category||'';$('categoryChoices').replaceChildren();for(const name of ['',..._categories]){const b=document.createElement('button');b.className='category-choice'+(current===name?' active':'');b.innerHTML=ic('folder',17)+esc(name||'ไม่จัดหมวดหมู่')+(name===current?'<span>'+ic('check',16)+'</span>':'');b.onclick=()=>assignCategory(name);$('categoryChoices').append(b);}}
+async function assignCategory(category){try{await api('/api/sessions/'+categoryTarget+'/meta',{category});closeCategoryPicker();await loadSessions();toast(category?'ย้ายไป '+category+' แล้ว':'นำออกจากหมวดหมู่แล้ว');}catch(e){toast(e.message);}}
+function closeCategoryPicker(){$('ovCategory').classList.remove('on');categoryTarget=null;}
+async function shareSession(id){
+  const email=await promptBox('ใส่อีเมลของคนที่ต้องการแชร์บทสนทนาให้','','แชร์แชต');if(!email)return;
+  const canEdit=await confirmBox('อนุญาตให้แก้ไขบทสนทนาด้วยหรือไม่?\nยกเลิก = อ่านอย่างเดียว','สิทธิ์การแชร์');
+  try{await api('/api/sessions/'+id+'/share',{email,canEdit});toast('แชร์บทสนทนาแล้ว');}catch(e){toast(e.message);}
+}
+function cancelForNavigation(){if(genController){stopGen();genController=null;setSending(false);}chatEpoch++;closeMenu();}
+async function loadSession(id){
+  if(id===currentId)return;const seq=++sessionLoad;
+  try{const d=await api('/api/sessions/'+id);if(seq!==sessionLoad)return;cancelForNavigation();toggleSide(false);history=d.messages||[];thoughts=d.thoughts||{};currentId=id;currentRoot=d.root||defaultRoot;renderRoot();renderHistory();renderSessions();}catch(e){toast(e.message);}
+}
+async function delSession(id){if(!await confirmBox('การลบนี้ไม่สามารถย้อนกลับได้','ลบแชตนี้?'))return;try{await api('/api/sessions/'+id,undefined,'DELETE');if(id===currentId)newChat();await loadSessions();}catch(e){toast(e.message);}}
+function welcome(){const cards=[['search','ค้นคว้าให้กระจ่าง','สรุปเรื่องยากให้เข้าใจง่าย','ช่วยค้นคว้าและสรุปเรื่องที่ฉันสนใจ'],['terminal','เขียนโค้ดไปด้วยกัน','จากไอเดีย สู่สิ่งที่ใช้งานได้','ช่วยวางแผนและเขียนโค้ดสำหรับโปรเจกต์ของฉัน'],['edit','ต่อยอดทุกไอเดีย','เขียน วางแผน และเริ่มต้นใหม่','ช่วยระดมไอเดียและวางแผนงานให้หน่อย'],['file','จัดการงานเอกสาร','ให้รายละเอียดกลายเป็นคำตอบ','ช่วยสรุปและจัดระเบียบข้อมูลจากเอกสาร']];return '<div class="welcome"><div class="welcome-orbit"><span class="welcome-spark">✦</span></div><div class="eyebrow">A LITTLE SPARK FOR YOUR NEXT BIG THING</div><h2>วันนี้ เราจะสร้าง<span>อะไรดี?</span></h2><p>พื้นที่ให้คุณคิด ค้นหา และลงมือทำ<br>เริ่มจากคำถามเล็ก ๆ หรือไอเดียใหญ่ ๆ ได้เลย</p><div class="suggestion-grid">'+cards.map(([i,t,d,p])=>'<button class="suggestion" onclick="qsUse(this)" data-t="'+esc(p)+'"><span class="suggestion-icon">'+ic(i,19)+'</span><strong>'+t+'</strong><small>'+d+'</small><span class="arrow">↗</span></button>').join('')+'</div></div>';}
+function qsUse(b){$('inp').value=b.dataset.t;resizeComposer();$('inp').focus();}
+function syncChatTitle(){$('chatTitle').textContent=_sessions.find(s=>s.id===currentId)?.title||(chatFilter.startsWith('category:')?'แชตใหม่ · '+chatFilter.slice(9):'พื้นที่สำหรับทุกไอเดีย');}
+function newChat(){sessionLoad++;cancelForNavigation();toggleSide(false);history=[];thoughts={};currentId=null;currentRoot=defaultRoot;renderRoot();$('chat').innerHTML=welcome();renderSessions();$('inp').focus();}
+async function saveSession(){const epoch=chatEpoch,id=currentId;const messages=history.map(m=>({...m}));const title=(messages.find(m=>m.role==='user')||{}).content||'แชตใหม่';try{const d=await api('/api/sessions',{id,title,messages,thoughts,root:currentRoot,category:chatFilter.startsWith('category:')?chatFilter.slice(9):''});if(epoch===chatEpoch)currentId=d.id;await loadSessions();}catch(e){toast('บันทึกแชตไม่สำเร็จ: '+e.message);}}
 
 // ---- chat ----
-function add(cls, html){ const d=document.createElement('div'); d.className='msg '+cls; d.innerHTML=html; $('chat').appendChild(d); $('chat').scrollTop=1e9; return d; }
-function renderHistory(){ $('chat').innerHTML=''; history.forEach((m,i)=>{ const el=add(m.role==='user'?'user':'bot', m.role==='user'?esc(m.content):fmt(m.content)); if(m.role!=='user'){ renderMermaid(el); el.appendChild(msgActions(m.content)); if(thoughts[i]&&thoughts[i].length) el.appendChild(thoughtChip(i)); } }); if(!history.length) $('chat').innerHTML=welcome(); }
+function modelHistory(){const starts=history.map((m,i)=>m.role==='user'?i:-1).filter(i=>i>=0);const start=starts[Math.max(0,starts.length-8)]||0;return [...history.slice(0,start).filter(m=>m.role==='system').slice(-1),...history.slice(start)];}
+function nearBottom(){const c=$('chat');return c.scrollHeight-c.scrollTop-c.clientHeight<180;}
+function add(cls, html){const c=$('chat'),follow=nearBottom(),d=document.createElement('div');d.className='msg '+cls;d.innerHTML=html;c.append(d);if(follow||cls==='user')c.scrollTop=c.scrollHeight;return d;}
+let historyStart=0,renderVersion=0;
+function renderHistory(start){
+  const version=++renderVersion;historyStart=start??Math.max(0,history.length-40);const frag=document.createDocumentFragment();
+  if(historyStart>0){const b=document.createElement('button');b.className='history-more';b.textContent='โหลดข้อความก่อนหน้า ('+historyStart+')';b.onclick=()=>renderHistory(Math.max(0,historyStart-40));frag.append(b);}
+  const diagrams=[];
+  history.slice(historyStart).forEach((m,index)=>{if(!['user','assistant'].includes(m.role)||!m.content)return;const i=index+historyStart,el=document.createElement('div');el.className='msg '+(m.role==='user'?'user':'bot');el.innerHTML=m.role==='user'?esc(m.content):fmt(m.content);if(m.role!=='user'){el.append(msgActions(m.content));if(thoughts[i]?.length)el.append(thoughtChip(i));if(el.querySelector('.mermaid'))diagrams.push(el);}frag.append(el);});
+  $('chat').replaceChildren(frag);if(!history.length)$('chat').innerHTML=welcome();
+  requestAnimationFrame(()=>{if(version!==renderVersion)return;$('chat').scrollTop=$('chat').scrollHeight;diagrams.forEach(renderMermaid);});
+}
 function thoughtChip(id){ const b=document.createElement('button'); b.className='thchip'; b.innerHTML=ic('brain',13)+' ดูขั้นตอนการคิด ('+(thoughts[id]?thoughts[id].length:0)+')'; b.onclick=()=>showThoughts(id); return b; }
 function showThoughts(id){ const list=thoughts[id]||[];
   $('thinkBody').innerHTML = list.length ? list.map((s,i)=>{
@@ -487,8 +539,8 @@ function showThoughts(id){ const list=thoughts[id]||[];
   }).join('') : '<div class="hint" style="padding:20px">ไม่มีขั้นตอน</div>';
   $('ovThink').classList.add('on'); }
 let genController=null;
-function setSending(on){ const b=$('sendBtn'); b.textContent=on?'หยุด':'ส่ง'; b.onclick=on?stopGen:send; b.classList.toggle('stop',on); b.style.display=(voiceMode&&!on)?'none':''; }
-function stopGen(){ if(genController) genController.abort(); if(recog){ recog.onresult=null; try{ recog.abort(); }catch{} } stopSpeak(); }
+function setSending(on){ $('activityLabel').textContent=on?'กำลังทำงานให้คุณ · กดหยุดได้ทุกเมื่อ':'AI อาจให้ข้อมูลคลาดเคลื่อน โปรดตรวจสอบเรื่องสำคัญ'; const b=$('sendBtn'); b.textContent=on?'หยุด':'ส่ง'; b.onclick=on?stopGen:send; b.classList.toggle('stop',on); b.style.display=(voiceMode&&!on)?'none':''; }
+function stopGen(){ if(genController) genController.abort(); if(window.desktop?.cancelCommand)window.desktop.cancelCommand().catch(()=>{}); if(recog){ recog.onresult=null; try{ recog.abort(); }catch{} } stopSpeak(); }
 function msgActions(text){
   const d=document.createElement('div'); d.className='msgact';
   const c=document.createElement('button'); c.className='mab'; c.innerHTML=ic('copy',13)+' คัดลอก'; c.onclick=()=>{ navigator.clipboard.writeText(text); const o=c.innerHTML; c.innerHTML=ic('check',13)+' คัดลอกแล้ว'; setTimeout(()=>c.innerHTML=o,1300); };
@@ -517,32 +569,34 @@ async function attachFile(file){
 function clearAttach(){ attached=null; $('attachBar').style.display='none'; }
 async function send(){
   if(genController) return;
+  const epoch=chatEpoch;
   const typed=$('inp').value.trim(); if(!typed && !attached) return;
-  if($('chat').querySelector('.hint')) $('chat').innerHTML='';
+  if($('chat').querySelector('.welcome,.hint')) $('chat').innerHTML='';
   let display=typed, sendText=typed;
   if(attached){ display=(typed?typed+'\n':'')+'📎 '+attached.name; sendText='[ไฟล์แนบ: '+attached.name+']\n'+attached.text+'\n\n'+(typed||'ช่วยอ่าน/สรุปเนื้อหาในไฟล์นี้ให้หน่อย'); clearAttach(); }
-  $('inp').value=''; add('user', esc(display)); history.push({role:'user',content:sendText});
+  $('inp').value='';resizeComposer(); add('user', esc(display)); history.push({role:'user',content:sendText});
   genController=new AbortController(); setSending(true);
   const thinking=add('acts','⏳ เริ่มทำงาน...');
-  const steps=[]; let result=null, streamEl=null;
+  const steps=[]; let result=null, streamEl=null, pendingDelta='', deltaTimer=null, streamNode=null;
+  const flushDelta=()=>{deltaTimer=null;if(epoch!==chatEpoch||!pendingDelta)return;const follow=nearBottom();if(!streamEl){streamEl=add('bot','');streamNode=document.createTextNode('');streamEl.append(streamNode);$('chat').append(thinking);}streamNode.appendData(pendingDelta);pendingDelta='';if(follow)$('chat').scrollTop=$('chat').scrollHeight;};
   try{
-    const resp=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({messages:history,allowWrite:$('allowWrite').checked,allowShell:$('allowShell').checked,root:currentRoot,agentId:currentAgent?currentAgent.id:undefined}),signal:genController.signal});
+    const resp=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({messages:modelHistory(),allowWrite:$('allowWrite').checked,allowShell:$('allowShell').checked,root:currentRoot,agentId:currentAgent?currentAgent.id:undefined}),signal:AbortSignal.any([genController.signal,AbortSignal.timeout(125000)])});
     if(!resp.ok){ const err=await resp.json(); throw new Error(err.error||'ส่งข้อความไม่สำเร็จ'); }
     const reader=resp.body.getReader(), dec=new TextDecoder(); let buf='';
     for(;;){
-      const {value,done}=await reader.read(); if(done)break;
+      const {value,done}=await reader.read(); if(epoch!==chatEpoch){await reader.cancel();return;} if(done)break;
       buf+=dec.decode(value,{stream:true}); let idx;
       while((idx=buf.indexOf('\n'))>=0){
         const line=buf.slice(0,idx).trim(); buf=buf.slice(idx+1); if(!line)continue;
         let ev; try{ ev=JSON.parse(line); }catch{ continue; } // บรรทัดเพี้ยน/ไม่ครบ ข้ามไป ไม่ให้ทั้งคำตอบล่ม
         if(ev.type==='step'){ steps.push(ev.text); thinking.textContent=steps.slice(-10).join('\n'); thinking.scrollTop=1e9; $('chat').scrollTop=1e9; }
-        else if(ev.type==='delta'){ if(ev.text===null){ if(streamEl){streamEl.remove();streamEl=null;} } else { if(!streamEl){ streamEl=add('bot',''); $('chat').appendChild(thinking); } streamEl.textContent+=ev.text; $('chat').appendChild(thinking); $('chat').scrollTop=1e9; } } // สตรีมคำตอบทีละคำ
+        else if(ev.type==='delta'){if(ev.text===null){clearTimeout(deltaTimer);deltaTimer=null;pendingDelta='';if(streamEl){streamEl.remove();streamEl=null;streamNode=null;}}else{pendingDelta+=ev.text;if(!deltaTimer)deltaTimer=setTimeout(flushDelta,50);}} // สตรีมคำตอบทีละคำ
         else if(ev.type==='notify'){ steps.push('แจ้ง: '+ev.text); add('bot', fmt(ev.text)); $('chat').appendChild(thinking); $('chat').scrollTop=1e9; } // ข้อความสด (แผน/ความคืบหน้า)
         else if(ev.type==='error'){ if(ev.used!=null&&me){ me.used=ev.used; renderUser(); } throw new Error(ev.error); }
         else if(ev.type==='done'){ result=ev; }
       }
     }
-    thinking.remove();
+    clearTimeout(deltaTimer);flushDelta();thinking.remove();
     if(result){
       if(result.used!=null&&me){ me.used=result.used; me.quota=result.quota; renderUser(); } // อัปเดต quota
       history.push({role:'assistant',content:result.reply});
@@ -553,10 +607,10 @@ async function send(){
       saveSession();
       if(voiceMode||readAloud) speak(result.reply); // โหมดเสียง/เปิดอ่านออกเสียง → อ่านคำตอบ
     }
-  }catch(e){ if(streamEl){streamEl.remove();streamEl=null;} thinking.textContent = e.name==='AbortError' ? '⏹ หยุดแล้ว' : ('❌ '+e.message); }
-  finally{ genController=null; setSending(false); }
+  }catch(e){ if(epoch!==chatEpoch)return; if(streamEl){streamEl.remove();streamEl=null;} thinking.textContent = e.name==='AbortError' ? '⏹ หยุดแล้ว' : ('❌ '+e.message); }
+  finally{clearTimeout(deltaTimer);if(epoch===chatEpoch){genController=null;setSending(false);}}
 }
-$('inp').addEventListener('keydown', e=>{ if(e.key==='Enter'&&!e.shiftKey){ const sm=$('slashMenu'); if(sm&&sm.style.display==='block'){ const f=sm.querySelector('button'); if(f){ e.preventDefault(); pickSlash(f); return; } } e.preventDefault(); send(); } else if(e.key==='Escape'){ const sm=$('slashMenu'); if(sm) sm.style.display='none'; } });
+$('inp').addEventListener('keydown', e=>{ if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){ const sm=$('slashMenu'); if(sm&&sm.style.display==='block'){ const f=sm.querySelector('button'); if(f){ e.preventDefault(); pickSlash(f); return; } } e.preventDefault(); send(); } else if(e.key==='Escape'){ const sm=$('slashMenu'); if(sm) sm.style.display='none'; } });
 // ---- slash commands ----
 const SLASH=[{c:'/รูป',t:'สร้างรูป: ',d:'สร้างภาพ'},{c:'/ไฟล์',t:'สร้างไฟล์ Excel: ',d:'สร้างไฟล์ Excel/Word/CSV'},{c:'/flow',t:'วาด flowchart ของ: ',d:'ผังงาน Mermaid'},{c:'/สรุป',t:'สรุปให้เป็นข้อๆ: ',d:'สรุปเนื้อหา'},{c:'/แปล',t:'แปลเป็นภาษาอังกฤษ: ',d:'แปลภาษา'},{c:'/โค้ด',t:'เขียนโค้ด: ',d:'เขียนโค้ด'}];
 function updateSlash(){ const v=$('inp').value, m=$('slashMenu'); if(!m) return; if(!/^\/\S*$/.test(v)){ m.style.display='none'; return; } const q=v.slice(1).toLowerCase(); const items=SLASH.filter(s=>s.c.slice(1).toLowerCase().includes(q)||s.d.toLowerCase().includes(q)); if(!items.length){ m.style.display='none'; return; } m.innerHTML=items.map((s,i)=>`<button class="${i===0?'sel':''}" data-t="${esc(s.t)}" onclick="pickSlash(this)"><b>${esc(s.c)}</b> ${esc(s.d)}</button>`).join(''); m.style.display='block'; }
@@ -601,13 +655,14 @@ async function delSched(id){ if(!await confirmBox('ลบงานนี้?','�
 // ---- Auth / Admin (เฟส 1) ----
 function toggleReg(){ regMode=!regMode; $('login_sub').textContent=regMode?'สมัครสมาชิก (รอผู้ดูแลอนุมัติ)':'เข้าสู่ระบบ'; $('lg_btn').textContent=regMode?'สมัคร':'เข้าสู่ระบบ'; $('lg_toggle_txt').textContent=regMode?'มีบัญชีแล้ว?':'ยังไม่มีบัญชี?'; $('lg_toggle').textContent=regMode?'เข้าสู่ระบบ':'สมัครสมาชิก'; $('lg_msg').textContent=''; }
 async function doAuth(){
-  const email=$('lg_email').value.trim(), password=$('lg_pass').value;
-  $('lg_msg').style.color='#ff8a8a';
-  if(!email||!password){ $('lg_msg').textContent='กรอก email + password'; return; }
-  const ep=regMode?'/api/auth/register':'/api/auth/login';
-  const d=await _fetch(ep,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password})}).then(r=>r.json());
-  if(d.error){ $('lg_msg').textContent=d.error; return; }
-  authToken=d.token; localStorage.setItem('dsauth',authToken); me=d.user; enterApp(); // สมัคร/ล็อกอิน เข้าใช้ได้เลย
+  const email=$('lg_email').value.trim(),password=$('lg_pass').value,b=$('lg_btn');
+  if(b.disabled)return;$('lg_msg').style.color='#ffb4b4';
+  if(!email||!password){$('lg_msg').textContent='กรุณากรอกอีเมลและรหัสผ่าน';return;}
+  if(!$('lg_email').checkValidity()){$('lg_email').reportValidity();return;}
+  b.disabled=true;b.textContent='กำลังเข้าสู่ระบบ...';
+  try{const d=await api(regMode?'/api/auth/register':'/api/auth/login',{email,password});if(d.error){$('lg_msg').textContent=d.error;return;}authToken=d.token;localStorage.setItem('dsauth',authToken);me=d.user;enterApp();}
+  catch(e){$('lg_msg').textContent=e.name==='TimeoutError'?'เชื่อมต่อช้า กรุณาลองอีกครั้ง':e.message;}
+  finally{b.disabled=false;b.textContent=regMode?'สมัครสมาชิก':'เข้าสู่ระบบ →';}
 }
 function logout(){ authToken=''; localStorage.removeItem('dsauth'); location.reload(); }
 async function initAuth(){
@@ -670,13 +725,13 @@ const THEMES=[
   {n:'Robot',pri:'#ff7a00',bg:'linear-gradient(160deg,#15171b,#1c1f26)',text:'#e8e6df',font:'ui-monospace,"Consolas",monospace'},
 ];
 const BGS=[{n:'ค่าเริ่มต้น',v:'#0f1117'},{n:'ดำสนิท',v:'#000000'},{n:'กรมท่า',v:'#0b1220'},{n:'ป่าเข้ม',v:'#0d1512'},{n:'ไล่ม่วง',v:'linear-gradient(160deg,#0f0c29,#191933)'},{n:'ไล่น้ำเงิน',v:'linear-gradient(160deg,#0b1220,#122338)'}];
-const FONTS=[{n:'ค่าเริ่มต้น',v:'system-ui,-apple-system,"Segoe UI",sans-serif'},{n:'Serif',v:'Georgia,"Times New Roman",serif'},{n:'Monospace',v:'ui-monospace,Menlo,Consolas,monospace'},{n:'มน',v:'"Trebuchet MS",Verdana,system-ui,sans-serif'}];
+const FONTS=[{n:'ค่าเริ่มต้น',v:'Inter,"Noto Sans Thai",Thonburi,system-ui,-apple-system,sans-serif'},{n:'Serif',v:'Georgia,"Times New Roman",serif'},{n:'Monospace',v:'ui-monospace,Menlo,Consolas,monospace'},{n:'มน',v:'"Trebuchet MS",Verdana,system-ui,sans-serif'}];
 const SIZES=[{n:'เล็ก',v:'12.5px'},{n:'กลาง',v:'14px'},{n:'ใหญ่',v:'16px'},{n:'ใหญ่มาก',v:'18px'}];
 function loadSet(){ try{ return JSON.parse(localStorage.getItem('dssettings'))||{}; }catch{ return {}; } }
 function applySettings(s){ const r=document.documentElement.style;
-  r.setProperty('--pri', s.pri||'#4d6bff'); r.setProperty('--app-bg', s.bg||'#0f1117');
+  r.setProperty('--pri', s.pri||'#8b7cf8'); r.setProperty('--app-bg', s.bg||'#11131b');
   r.setProperty('--text', s.text||'#e6e8ef');
-  r.setProperty('--font', s.font||FONTS[0].v); r.setProperty('--fs-msg', s.fsMsg||'14px'); }
+  r.setProperty('--font', s.font||FONTS[0].v); r.setProperty('--fs-msg', s.fsMsg||'15px'); }
 function setThemeObj(t){ settings.pri=t.pri; settings.bg=t.bg; settings.text=t.text||''; settings.font=t.font||''; localStorage.setItem('dssettings',JSON.stringify(settings)); applySettings(settings); renderSettings(); }
 let settings=loadSet(); applySettings(settings);
 function setSetting(k,v){ settings[k]=v; localStorage.setItem('dssettings',JSON.stringify(settings)); applySettings(settings); renderSettings(); }
@@ -753,39 +808,41 @@ function renderSettings(){
     return `<button onclick='setThemeObj(${JSON.stringify(t)})' title="${t.n}" style="display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 4px;border-radius:10px;border:1px solid ${a?'var(--pri)':'#2a2f42'};background:#0f1117;cursor:pointer;width:62px"><span style="width:100%;height:24px;border-radius:6px;background:${t.bg}"></span><span style="width:15px;height:15px;border-radius:50%;background:${t.pri}"></span><span style="font-size:10px;color:#cdd3e6">${t.n}</span></button>`; }).join('');
   $('setBody').innerHTML=`
     <div class="setrow"><div class="lbl">ธีมสำเร็จรูป</div><div class="setopts">${themeRow}</div></div>
-    <div class="setrow"><div class="lbl">สีหลัก (ปุ่ม/ไฮไลต์)</div><div class="setopts">${swatch(settings.pri||'#4d6bff')}<input type="color" value="${settings.pri||'#4d6bff'}" onchange="setSetting('pri',this.value)" style="width:32px;height:32px;border:none;background:none;cursor:pointer" title="เลือกสีเอง"></div></div>
-    <div class="setrow"><div class="lbl">พื้นหลัง</div><div class="setopts">${chips(BGS,settings.bg||'#0f1117','bg')}<input type="color" value="#0f1117" onchange="setSetting('bg',this.value)" style="width:32px;height:32px;border:none;background:none;cursor:pointer" title="เลือกสีเอง"></div></div>
+    <div class="setrow"><div class="lbl">สีหลัก (ปุ่ม/ไฮไลต์)</div><div class="setopts">${swatch(settings.pri||'#8b7cf8')}<input type="color" value="${settings.pri||'#8b7cf8'}" onchange="setSetting('pri',this.value)" style="width:32px;height:32px;border:none;background:none;cursor:pointer" title="เลือกสีเอง"></div></div>
+    <div class="setrow"><div class="lbl">พื้นหลัง</div><div class="setopts">${chips(BGS,settings.bg||'#11131b','bg')}<input type="color" value="#0f1117" onchange="setSetting('bg',this.value)" style="width:32px;height:32px;border:none;background:none;cursor:pointer" title="เลือกสีเอง"></div></div>
     <div class="setrow"><div class="lbl">ฟอนต์</div><div class="setopts">${chips(FONTS,settings.font||FONTS[0].v,'font')}</div></div>
-    <div class="setrow"><div class="lbl">ขนาดตัวอักษรแชท</div><div class="setopts">${chips(SIZES,settings.fsMsg||'14px','fsMsg')}</div></div>
+    <div class="setrow"><div class="lbl">ขนาดตัวอักษรแชท</div><div class="setopts">${chips(SIZES,settings.fsMsg||'15px','fsMsg')}</div></div>
     <button class="btn" onclick="resetSettings()">↺ คืนค่าเริ่มต้น</button>`;
 }
-function enterApp(){ $('loginView').style.display='none'; renderUser(); loadRoot(); loadSessions();
+function enterApp(){ document.querySelector('.side').inert=false;document.querySelector('.main').inert=false;$('loginView').style.display='none'; renderUser(); loadRoot().catch(e=>toast('โหลดพื้นที่ทำงานไม่สำเร็จ')); loadSessions();if(!history.length)$('chat').innerHTML=welcome();
   const admin = me.role==='admin';
-  for(const id of ['warnBar','ctrlBar','folderBar']) $(id).style.display = admin?'':'none'; // เครื่องมือแก้ไฟล์/โฟลเดอร์ = admin เท่านั้น
-  connectWS(); refreshTasks(); renderAgentChip();
-  if(readAloud){ const b=$('readBtn'); if(b) b.style.background='var(--pri)'; }
-  if(!localStorage.getItem('dshelp')){ localStorage.setItem('dshelp','1'); setTimeout(()=>$('ovHelp').classList.add('on'),700); } // แนะนำครั้งแรก
+  $('toolsToggle').hidden=!admin;document.body.classList.remove('tools-open');for(const id of ['warnBar','ctrlBar','folderBar']) $(id).style.display=admin?'':'none'; // เครื่องมือแก้ไฟล์/โฟลเดอร์ = admin เท่านั้น
+  syncSidebarAccess();connectWS(); refreshTasks(); renderAgentChip();
+  if(readAloud){ const b=$('readBtn'); if(b)b.setAttribute('aria-pressed','true'); }
+  if(!localStorage.getItem('dshelp'))localStorage.setItem('dshelp','1'); // แนะนำครั้งแรก
 }
 function openHelp(){ $('ovHelp').classList.add('on'); }
 let ws=null;
 function connectWS(){
-  if(!authToken) return;
+  if(!authToken||(ws&&ws.readyState<2)) return;
   try{
     ws = new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/ws?token='+encodeURIComponent(authToken));
+    ws.onopen=()=>setConnection(true);
+    ws.onerror=()=>setConnection(false);
     ws.onmessage = e => { try{ const m=JSON.parse(e.data);
       if(m.type==='admin_message') toast(m.text);
       else if(m.type==='reload') location.reload();
       else if(m.type==='tasks'){ _tasks=m.tasks||[]; updateTaskBadge(); if($('ovTasks').classList.contains('on')) renderTasks(); }
       else if(m.type==='task_done') toast('✅ งานเสร็จ: '+m.title);
     }catch{} };
-    ws.onclose = () => { ws=null; setTimeout(()=>{ if(authToken) connectWS(); }, 5000); }; // reconnect
+    ws.onclose = () => { ws=null;setConnection(false); setTimeout(()=>{ if(authToken&&navigator.onLine) connectWS(); }, 5000); }; // reconnect
   }catch{}
 }
-function toast(text){ const t=document.createElement('div'); t.className='toast'; t.innerHTML='<b>ข้อความจากแอดมิน</b><br>'+esc(text); document.body.appendChild(t); requestAnimationFrame(()=>t.classList.add('show')); setTimeout(()=>{ t.classList.remove('show'); setTimeout(()=>t.remove(),300); }, 9000); }
+function toast(text){document.querySelectorAll('.toast').forEach(t=>t.remove()); const t=document.createElement('div'); t.className='toast'; t.innerHTML=esc(text); document.body.appendChild(t); requestAnimationFrame(()=>t.classList.add('show')); setTimeout(()=>{ t.classList.remove('show'); setTimeout(()=>t.remove(),300); }, 4200); }
 function toggleUserMenu(force){ const m=$('userMenu'); if(force===false) m.classList.remove('on'); else m.classList.toggle('on'); }
 function toggleSide(force){ const s=document.querySelector('.side'), b=$('backdrop');
   const open = force===undefined ? !s.classList.contains('open') : force;
-  s.classList.toggle('open', open); b.classList.toggle('on', open);
+  s.classList.toggle('open', open); b.classList.toggle('on', open);syncSidebarAccess();
 }
 document.addEventListener('click', e=>{ if(!e.target.closest('.userzone')) $('userMenu').classList.remove('on'); });
 function renderUser(){
@@ -794,11 +851,12 @@ function renderUser(){
   $('userbtn').innerHTML = `<span class="uava">${esc(initial)}</span>
     <span style="flex:1;min-width:0;line-height:1.3">
       <span style="display:flex;align-items:center;gap:5px;font-size:13px;overflow:hidden"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(me.email)}</span>${admin?crownBadge():''}</span>
-      <span style="display:block;font-size:11px;color:#8a90a6">token: ${fmtN(me.used)}${me.quota>0?(' / '+fmtN(me.quota)):' · ไม่จำกัด'}</span>
+      <span style="display:block;font-size:11px;color:#8a90a6">token: ${fmtN(me.used)}${me.quota>0?(' / '+fmtN(me.quota)):' · สะสม'}</span>
     </span>
     <span style="color:#8a90a6;flex-shrink:0">▾</span>`;
   $('userMenu').innerHTML =
     `<button onclick="openProfile();toggleUserMenu(false)">${ic('user')} โปรไฟล์</button>`+
+    `<button onclick="openAgents();toggleUserMenu(false)">${ic('chat')} ผู้ช่วยของฉัน</button>`+
     `<button onclick="openSettings();toggleUserMenu(false)">${ic('gear')} ตั้งค่า</button>`+
     `<button onclick="openExt();toggleUserMenu(false)">${ic('plug')} Extensions</button>`+
     `<button onclick="openMem();toggleUserMenu(false)">${ic('brain')} ความจำ &amp; ฐานความรู้</button>`+
@@ -920,7 +978,7 @@ async function uploadKb(file){ if(!file)return; const msg=$('kbMsg'); if(msg) ms
 }
 async function delKb(id){ await fetch('/api/kb/'+id,{method:'DELETE'}); _kb=_kb.filter(d=>d.id!==id); renderMem(); }
 // ---- Saved Agents ----
-let currentAgent=JSON.parse(localStorage.getItem('dsagent')||'null'), _agents=[];
+let currentAgent=null, _agents=[];try{currentAgent=JSON.parse(localStorage.getItem('dsagent')||'null');}catch{localStorage.removeItem('dsagent');}
 function renderAgentChip(){ const b=$('agentChip'); if(b) b.innerHTML=(currentAgent?esc(currentAgent.emoji||'🤖')+' '+esc(currentAgent.name):'🎭 ทั่วไป')+' ▾'; }
 async function openAgents(){ _agents=await fetch('/api/agents').then(r=>r.json()).catch(()=>[]); renderAgents(); $('ovAgents').classList.add('on'); }
 function renderAgents(){ $('agentsBody').innerHTML=`
@@ -1029,7 +1087,7 @@ initGoogle();
 // ---- โหมดเสียง (Web Speech API — ฟรี ในเบราว์เซอร์) ----
 let voiceMode=false, recog=null, listening=false;
 function toggleVoice(){
-  voiceMode=!voiceMode;
+  voiceMode=!voiceMode;$('modeBtn').setAttribute('aria-pressed',String(voiceMode));
   $('modeBtn').innerHTML=voiceMode?ic('chat',20):ic('mic',20);
   $('inp').style.display=voiceMode?'none':'';
   $('sendBtn').style.display=(voiceMode&&!genController)?'none':'';
@@ -1055,7 +1113,7 @@ function micTap(){
   recog.start();
 }
 let readAloud=localStorage.getItem('dsread')==='1';
-function toggleRead(){ readAloud=!readAloud; localStorage.setItem('dsread',readAloud?'1':''); const b=$('readBtn'); if(b) b.style.background=readAloud?'var(--pri)':'#1a1e2b'; if(!readAloud) stopSpeak(); }
+function toggleRead(){ readAloud=!readAloud; localStorage.setItem('dsread',readAloud?'1':''); const b=$('readBtn'); if(b)b.setAttribute('aria-pressed',String(readAloud)); if(!readAloud) stopSpeak(); }
 function speak(text){
   if(!(voiceMode||readAloud)||!window.speechSynthesis) return;
   stopSpeak();
@@ -1092,8 +1150,9 @@ if(window.desktop && window.desktop.isDesktop){
   }
   async function localSend(){
     if(genController) return;
+    const epoch=chatEpoch;
     const typed=$('inp').value.trim(); if(!typed) return;
-    if($('chat').querySelector('.hint')) $('chat').innerHTML='';
+    if($('chat').querySelector('.welcome,.hint')) $('chat').innerHTML='';
     $('inp').value=''; add('user',esc(typed));
     if(!history.length || history[0].role!=='system') history.unshift(localSys());
     history.push({role:'user',content:typed});
@@ -1101,8 +1160,10 @@ if(window.desktop && window.desktop.isDesktop){
     const thinking=add('acts','⏳ เริ่มทำงาน...'); const steps=[];
     try{
       for(let i=0;i<12;i++){
+        if(epoch!==chatEpoch||genController?.signal.aborted)return;
         steps.push('💭 คิด (รอบ '+(i+1)+')'); thinking.textContent=steps.slice(-8).join('\n'); $('chat').scrollTop=1e9;
-        const d=await fetch('/api/llm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({messages:history,tools:LOCAL_TOOLS}),signal:genController.signal}).then(r=>r.json());
+        const d=await fetch('/api/llm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({messages:modelHistory(),tools:LOCAL_TOOLS}),signal:genController.signal}).then(r=>r.json());
+        if(epoch!==chatEpoch)return;
         if(d.error) throw new Error(d.error);
         if(d.used!=null&&me){ me.used=d.used; me.quota=d.quota; renderUser(); }
         const m=d.message; history.push(m);
@@ -1111,13 +1172,14 @@ if(window.desktop && window.desktop.isDesktop){
           let a; try{ a=JSON.parse(tc.function.arguments||'{}'); }
           catch(e){ steps.push('⚠️ '+tc.function.name+': เนื้อหายาวเกิน แบ่งเขียนใหม่'); thinking.textContent=steps.slice(-8).join('\n'); history.push({role:'tool',tool_call_id:tc.id,content:'อาร์กิวเมนต์ยาวเกินถูกตัด — แบ่งเขียนหลายครั้งด้วย write_file append=true (~150 บรรทัด/ครั้ง)'}); continue; }
           let out; try{ out=await localRunTool(tc.function.name,a); }catch(e){ out='ERROR: '+e.message; }
+          if(epoch!==chatEpoch||genController?.signal.aborted)return;
           steps.push('🔧 '+tc.function.name+' '+(a.path||a.command||'')); thinking.textContent=steps.slice(-8).join('\n'); $('chat').scrollTop=1e9;
           history.push({role:'tool',tool_call_id:tc.id,content:String(out)});
         }
         if(i===11){ thinking.remove(); add('bot','(หยุดที่ 12 รอบ)'); }
       }
-    }catch(e){ thinking.textContent = e.name==='AbortError'?'⏹ หยุดแล้ว':('❌ '+e.message); }
-    finally{ genController=null; setSending(false); }
+    }catch(e){ if(epoch!==chatEpoch)return;thinking.textContent = e.name==='AbortError'?'⏹ หยุดแล้ว':('❌ '+e.message); }
+    finally{ if(epoch===chatEpoch){genController=null;setSending(false);} }
   }
   const _cloudSend=send; // เก็บ send เดิม (cloud streaming — ฟีเจอร์ครบ)
   send=function(){ return (localMode && localRoot) ? localSend() : _cloudSend(); };
@@ -1139,6 +1201,23 @@ if(window.desktop && window.desktop.isDesktop){
   }
   window.desktop.version().then(v=>{ if(v) document.title='AI Agent v'+v; }).catch(()=>{});
 }
+
+function toggleTools(){if(me?.role!=='admin')return;const open=document.body.classList.toggle('tools-open');$('toolsToggle').setAttribute('aria-expanded',String(open));}
+function resizeComposer(){const i=$('inp');i.style.height='auto';i.style.height=Math.min(180,Math.max(44,i.scrollHeight))+'px';}
+$('inp').addEventListener('input',resizeComposer);
+for(const id of ['lg_email','lg_pass'])$(id).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();doAuth();}});
+function setConnection(online){$('connectionLabel').textContent=online?'พร้อมทำงาน':'กำลังเชื่อมต่ออีกครั้ง';document.querySelector('.header-eyebrow .status-dot').classList.toggle('offline',!online);}
+window.addEventListener('online',()=>{connectWS();});window.addEventListener('offline',()=>setConnection(false));
+function syncSidebarAccess(){const side=document.querySelector('.side');side.inert=!authToken||(innerWidth<=760&&!side.classList.contains('open'));}
+window.addEventListener('resize',syncSidebarAccess);
+function closeDownloads(){$('ovDownloads').classList.remove('on');}
+async function openDownloads(){
+  $('ovDownloads').classList.add('on');
+  try{const d=await api('/api/downloads');$('releaseVersion').textContent=d.version?'เวอร์ชัน '+d.version:'ตัวติดตั้งพร้อมดาวน์โหลด';for(const [name,id] of [['AI-Agent-mac.dmg','macFileInfo'],['AI-Agent-win-setup.exe','winFileInfo']]){const f=d.files.find(f=>f.name===name);$(id).textContent=f?(f.size/1024/1024).toFixed(0)+' MB · เวอร์ชันล่าสุด':'กำลังเตรียมตัวติดตั้ง';}}catch{$('releaseVersion').textContent='ดาวน์โหลดตัวติดตั้งจากปุ่มด้านบน';}
+}
+Object.assign(ICO,{search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>'});
+document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=ic(el.dataset.icon,15));
+document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='f'&&authToken){e.preventDefault();toggleSide(true);$('sessSearch').focus();}});
 </script>
 </body>
 </html>

@@ -15,3 +15,7 @@ dist/
 # ---- misc ----
 .DS_Store
 *.bak
+
+# Local visual QA artifacts
+output/
+.playwright-cli/

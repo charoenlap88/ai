@@ -20,7 +20,7 @@ import * as discord from './services/discord.js';
 import * as notion from './services/notion.js';
 import * as confluence from './services/confluence.js';
 import * as google from './services/google.js';
-import { limits, trimMessages, publicFile, validMessages } from './services/security.js';
+import { limits, configureLimits, trimMessages, publicFile, validMessages } from './services/security.js';
 const EXTS = { jira, github, confluence, trello, telegram, line, discord, slack, notion, google }; // registry extensions
 const pexec = promisify(exec);
 // ponytail: โหลด .env เอง (node<20.6 ไม่มี process.loadEnvFile) — cwd ก่อน แล้ว fallback ที่โฟลเดอร์ไฟล์
@@ -34,6 +34,7 @@ for (const _f of [path.resolve('.env'), fileURLToPath(new URL('.env', import.met
   } catch {}
 }
 
+configureLimits();
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = path.resolve(process.env.PROJECT_ROOT || DIR); // ค่าเริ่มต้น (แต่ละ session เลือกเองได้)
 const KEY = process.env.DEEPSEEK_API_KEY;
@@ -54,7 +55,7 @@ const loadUsers = () => db.getUsers();
 const saveUsers = a => db.saveUsers(a);
 const loadTokens = () => db.getTokens();
 const saveTokens = t => db.saveTokens(t);
-const pub = u => u && ({ id: u.id, email: u.email, role: u.role, status: u.status, quota: u.quota, used: u.used, seeAll: !!u.seeAll });
+const pub = u => u && ({ id: u.id, email: u.email, role: u.role, status: u.status, quota: u.quota, used: u.used, seeAll: !!u.seeAll, categories: u.categories || [], dailyUsage: u.dailyUsage, dailyLimit: limits.dailyTokens });
 function hashPw(pw) { const s = crypto.randomBytes(16); return s.toString('hex') + ':' + crypto.scryptSync(pw, s, 64).toString('hex'); }
 function verifyPw(pw, stored) { const [s, h] = String(stored).split(':'); if (!s || !h) return false; const a = crypto.scryptSync(pw, Buffer.from(s, 'hex'), 64), b = Buffer.from(h, 'hex'); return a.length === b.length && crypto.timingSafeEqual(a, b); }
 // Legacy tokens were publicly exposed. Only newly issued, expiring v2 sessions are accepted.
@@ -466,7 +467,7 @@ async function tickSched() {
 setInterval(() => tickSched().catch(e => console.error('sched', e)), 30000); // เช็คทุก 30 วิ
 
 const readBody = req => new Promise((resolve, reject) => {
-  const max = req.url === '/api/upload' ? 17 * 1024 * 1024 : 512 * 1024;
+  const max = req.url === '/api/upload' ? 17 * 1024 * 1024 : req.url === '/api/sessions' ? 4 * 1024 * 1024 : 512 * 1024;
   let bytes = 0, b = ''; req.setEncoding('utf8');
   req.on('data', c => { bytes += Buffer.byteLength(c); if (bytes > max) { reject(Object.assign(new Error('ข้อมูลใหญ่เกินขนาดที่อนุญาต'), { status: 413 })); } else b += c; });
   req.on('end', () => resolve(b)); req.on('error', reject); req.on('aborted', () => reject(new Error('ยกเลิกคำขอ')));
@@ -508,7 +509,7 @@ const server = http.createServer(async (req, res) => {
       const b = JSON.parse(await readBody(req) || '{}');
       if (!b.credential) return J(res, 400, { error: 'ไม่มี credential' });
       // ยืนยัน ID token กับ Google (ไม่ต้องมี lib) แล้วตรวจว่า aud = client id เรา + email ยืนยันแล้ว
-      const info = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(b.credential)).then(r => r.json()).catch(() => null);
+      const info = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(b.credential), { signal: AbortSignal.timeout(15000) }).then(r => r.json()).catch(() => null);
       const okIss = info && (info.iss === 'accounts.google.com' || info.iss === 'https://accounts.google.com');
       const okEmail = info && (info.email_verified === true || info.email_verified === 'true');
       if (!info || !auds.includes(info.aud) || !okIss || !okEmail) return J(res, 401, { error: 'ยืนยัน Google ไม่สำเร็จ' });
@@ -521,6 +522,13 @@ const server = http.createServer(async (req, res) => {
       return J(res, 200, { token: issueToken(u.id), user: pub(u) });
     }
     if (p === '/api/config') return J(res, 200, { googleClientId: process.env.GOOGLE_CLIENT_ID || '' });
+    if (p === '/api/downloads' && req.method === 'GET') {
+      let release = {}; try { release = JSON.parse(fs.readFileSync(path.join(DIR, 'downloads', 'release.json'), 'utf8')); } catch {}
+      const files = ['AI-Agent-mac.dmg', 'AI-Agent-win-setup.exe'].flatMap(name => {
+        try { const st = fs.statSync(path.join(DIR, 'downloads', name)); return [{ name, size: st.size, updated: st.mtime.toISOString() }]; } catch { return []; }
+      });
+      return J(res, 200, { version: release.version || null, commit: release.commit || null, files });
+    }
     // ---- ต้อง login สำหรับ /api อื่นๆ ----
     if (p.startsWith('/api/')) {
       if (!me) return J(res, 401, { error: 'ต้อง login ก่อน' });
@@ -638,21 +646,43 @@ const server = http.createServer(async (req, res) => {
       const dirs = fs.readdirSync(abs, { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('.')).map(d => d.name).sort();
       return J(res, 200, { path: abs, parent: path.dirname(abs), dirs });
     }
+    // Categories are stored on the account, including empty categories.
+    const categoriesFor = () => [...new Set([...(me.categories || []), ...db.listSessions().filter(s => s.owner === me.id).map(s => s.category).filter(Boolean)])].sort((a, b) => a.localeCompare(b, 'th'));
+    if (p === '/api/categories' && req.method === 'GET') return J(res, 200, categoriesFor());
+    if (p === '/api/categories' && ['POST', 'PATCH', 'DELETE'].includes(req.method)) {
+      const b = JSON.parse(await readBody(req) || '{}'); const name = String(b.name || '').trim();
+      if (!name || name.length > 40 || /[\x00-\x1f]/.test(name)) return J(res, 400, { error: 'ชื่อหมวดหมู่ต้องมี 1–40 ตัวอักษร' });
+      let cats = categoriesFor();
+      if (req.method === 'POST') {
+        if (cats.some(c => c.toLocaleLowerCase() === name.toLocaleLowerCase())) return J(res, 409, { error: 'มีหมวดหมู่นี้แล้ว' });
+        if (cats.length >= 50) return J(res, 400, { error: 'สร้างได้สูงสุด 50 หมวดหมู่' });
+        cats.push(name);
+      } else {
+        if (!cats.includes(name)) return J(res, 404, { error: 'ไม่พบหมวดหมู่' });
+        const next = req.method === 'DELETE' ? '' : String(b.newName || '').trim();
+        if (req.method === 'PATCH' && (!next || next.length > 40 || /[\x00-\x1f]/.test(next))) return J(res, 400, { error: 'ชื่อหมวดหมู่ไม่ถูกต้อง' });
+        if (next !== name && cats.some(c => c.toLocaleLowerCase() === next.toLocaleLowerCase())) return J(res, 409, { error: 'มีหมวดหมู่นี้แล้ว' });
+        for (const rec of db.listSessions().filter(s => s.owner === me.id && s.category === name)) db.putSession({ ...rec, category: next });
+        cats = cats.filter(c => c !== name); if (next) cats.push(next);
+      }
+      me.categories = cats; saveUsers(loadUsers()); return J(res, 200, { categories: categoriesFor() });
+    }
     // ---- ประวัติ session (owner + แชร์) ----
     const canSee = rec => rec.owner === me.id || (me.role === 'admin' && me.seeAll) || (rec.shared || []).some(s => s.id === me.id); // admin เห็นของคนอื่นเฉพาะเมื่อเปิด seeAll
     const canEditS = rec => rec.owner === me.id || (rec.shared || []).some(s => s.id === me.id && s.canEdit);
     if (p === '/api/sessions' && req.method === 'GET') {
       const all = db.listSessions();
-      const list = all.filter(canSee).map(d => ({ id: d.id, title: d.title, updated: d.updated, mine: d.owner === me.id, canEdit: canEditS(d), pinned: !!d.pinned, category: d.category || '' })).sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
+      const list = all.filter(canSee).map(d => ({ id: d.id, title: d.title, updated: d.updated, mine: d.owner === me.id, canEdit: canEditS(d), pinned: d.owner === me.id && !!d.pinned, category: d.owner === me.id ? (d.category || '') : '' })).sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
       return J(res, 200, list);
     }
     if (p === '/api/sessions' && req.method === 'POST') {
       const b = JSON.parse(await readBody(req) || '{}');
-      const id = b.id || ('s' + Date.now());
+      const id = b.id || ('s' + crypto.randomUUID());
+      if (!/^[\w-]{1,100}$/.test(id)) return J(res, 400, { error: 'รหัสแชตไม่ถูกต้อง' });
       let owner = me.id, shared = [];
       const ex = db.getSession(id);
       if (ex) { if (!canEditS(ex)) return J(res, 403, { error: 'ไม่มีสิทธิ์แก้ session นี้' }); owner = ex.owner; shared = ex.shared || []; }
-      db.putSession({ id, owner, shared, title: (b.title || 'แชทใหม่').slice(0, 60), messages: b.messages || [], thoughts: b.thoughts || {}, root: b.root || DEFAULT_ROOT, pinned: ex ? !!ex.pinned : false, category: ex ? (ex.category || '') : '', updated: new Date().toISOString() });
+      db.putSession({ id, owner, shared, title: ex ? ex.title : String(b.title || 'แชตใหม่').slice(0, 80), messages: b.messages || [], thoughts: b.thoughts || {}, root: b.root || DEFAULT_ROOT, pinned: ex ? !!ex.pinned : false, category: ex ? (ex.category || '') : (categoriesFor().includes(b.category) ? b.category : ''), updated: new Date().toISOString() });
       return J(res, 200, { id });
     }
     // ปักหมุด / จัดหมวดหมู่ session
@@ -660,8 +690,9 @@ const server = http.createServer(async (req, res) => {
       const rec = db.getSession(m[1]); if (!rec) return J(res, 404, { error: 'not found' });
       if (!canEditS(rec)) return J(res, 403, { error: 'ไม่มีสิทธิ์' });
       const b = JSON.parse(await readBody(req) || '{}');
+      if ((b.pinned != null || b.category != null) && rec.owner !== me.id) return J(res, 403, { error: 'จัดหมวดหมู่และปักหมุดได้เฉพาะแชตของคุณ' });
       if (b.pinned != null) rec.pinned = !!b.pinned;
-      if (b.category != null) rec.category = String(b.category).slice(0, 40);
+      if (b.category != null) { const category = String(b.category).trim(); if (category && !categoriesFor().includes(category)) return J(res, 400, { error: 'กรุณาสร้างหมวดหมู่ก่อน' }); rec.category = category; }
       if (b.title != null && String(b.title).trim()) rec.title = String(b.title).slice(0, 80);
       db.putSession(rec); return J(res, 200, { ok: true });
     }
@@ -771,14 +802,16 @@ function wsHandle(socket, buf) { // parse frames จาก client — สนใ�
   let off = 0;
   while (off + 2 <= buf.length) {
     const op = buf[off] & 0x0f, masked = buf[off + 1] & 0x80; let len = buf[off + 1] & 0x7f, p = off + 2;
-    if (len === 126) { len = buf.readUInt16BE(p); p += 2; } else if (len === 127) { len = Number(buf.readBigUInt64BE(p)); p += 8; }
-    let mask; if (masked) { mask = buf.slice(p, p + 4); p += 4; }
+    if (len === 126) { if(p+2>buf.length)break;len = buf.readUInt16BE(p); p += 2; } else if (len === 127) { if(p+8>buf.length)break;len = Number(buf.readBigUInt64BE(p)); p += 8; }
+    if(!masked || len>65536){socket.destroy();return buf.length;}
+    let mask; if (masked) { if(p+4>buf.length)break;mask = buf.slice(p, p + 4); p += 4; }
     if (p + len > buf.length) break;
     let data = buf.slice(p, p + len); if (masked) { const o = Buffer.alloc(len); for (let i = 0; i < len; i++) o[i] = data[i] ^ mask[i % 4]; data = o; }
     off = p + len;
-    if (op === 0x8) { try { socket.end(); } catch {} return; }             // close
+    if (op === 0x8) { try { socket.end(); } catch {} return off; }             // close
     if (op === 0x9) { try { socket.write(Buffer.concat([Buffer.from([0x8a, data.length]), data])); } catch {} } // ping -> pong
   }
+  return off;
 }
 server.on('upgrade', (req, socket) => {
   const u = new URL(req.url, 'http://x');
@@ -791,7 +824,8 @@ server.on('upgrade', (req, socket) => {
   wsClients.get(user.id).add(socket);
   wsSend(socket, { type: 'hello' });
   const cleanup = () => { const s = wsClients.get(user.id); if (s) { s.delete(socket); if (!s.size) wsClients.delete(user.id); } };
-  socket.on('data', b => wsHandle(socket, b));
+  let pending=Buffer.alloc(0);
+  socket.on('data', b => {pending=Buffer.concat([pending,b]);if(pending.length>131072){socket.destroy();return;}const consumed=wsHandle(socket,pending);pending=pending.subarray(consumed);});
   socket.on('close', cleanup); socket.on('error', cleanup); socket.on('end', cleanup);
 });
 

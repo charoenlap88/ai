@@ -1,11 +1,17 @@
 name: Companion (build mac + win installers)
 
-# build โปรแกรม Electron ทั้ง mac(.dmg) และ win(.exe) แล้วส่งขึ้น VPS ที่ ~/ai/downloads/
 on:
   push:
     branches: [main]
     paths: ['companion/**', '.github/workflows/companion.yml']
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-companion-release
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -16,22 +22,27 @@ jobs:
           - os: macos-latest
             args: --mac
           - os: windows-latest
-            args: --win
+            args: --win --x64
     runs-on: ${{ matrix.os }}
-    environment: main   # ให้ job อ่าน environment secret (GOOGLE_DESKTOP_CLIENT_SECRET) ได้
+    environment: main
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: install + build
+      - name: Build desktop installer on GitHub runner
         working-directory: companion
         shell: bash
         env:
           GS: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
-          node -e "const f='main.js';let s=require('fs').readFileSync(f,'utf8');s=s.replace('INJECT_AT_BUILD',process.env.GS||'');require('fs').writeFileSync(f,s)"  # ฝัง secret ตอน build (ไม่อยู่ใน repo)
-          npm version 1.1.${{ github.run_number }} --no-git-tag-version --allow-same-version  # auto patch version (mac+win ตรงกันด้วย run_number เดียว)
+          set -euo pipefail
+          node --check main.js
+          node --check preload.js
+          node --check local-tools.js
+          node -e "const fs=require('fs');const s=fs.readFileSync('main.js','utf8');fs.writeFileSync('main.js',s.replace('INJECT_AT_BUILD',process.env.GS||''))"
+          npm version 1.2.${{ github.run_number }} --no-git-tag-version --allow-same-version
           npm install
           npx electron-builder ${{ matrix.args }} --publish never
       - uses: actions/upload-artifact@v4
@@ -44,6 +55,7 @@ jobs:
             companion/release/*.yml
             companion/release/*.blockmap
           if-no-files-found: error
+          retention-days: 7
 
   publish:
     needs: build
@@ -53,19 +65,58 @@ jobs:
       SSH_HOST: ${{ secrets.SSH_HOST }}
       SSH_USER: ${{ secrets.SSH_USER }}
       SSH_PORT: ${{ secrets.SSH_PORT }}
+      SSH_KEY: ${{ secrets.SSH_KEY }}
     steps:
       - uses: actions/download-artifact@v4
         with:
-          path: dl
-      - name: ส่ง installer ขึ้น VPS
+          pattern: installer-*
+          path: release
+          merge-multiple: true
+      - name: Prepare release manifest and checksums
+        env:
+          RELEASE_VERSION: 1.2.${{ github.run_number }}
         run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.SSH_KEY }}" | base64 -d > ~/.ssh/id_ed25519
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,datetime
+          root=pathlib.Path('release')
+          for name in ['AI-Agent-mac.dmg','AI-Agent-win-setup.exe','latest.yml','latest-mac.yml']:
+              assert (root/name).stat().st_size>0, name
+          checks=[]; files=[]
+          for p in sorted(root.iterdir()):
+              if p.is_file():
+                  h=hashlib.file_digest(p.open('rb'),'sha512').hexdigest()
+                  checks.append(h+'  '+p.name)
+                  files.append({'name':p.name,'size':p.stat().st_size,'sha512':h})
+          (root/'CHECKSUMS.sha512').write_text('\n'.join(checks)+'\n')
+          (root/'release.json').write_text(json.dumps({'version':os.environ['RELEASE_VERSION'],'commit':os.environ['GITHUB_SHA'],'builtAt':datetime.datetime.now(datetime.timezone.utc).isoformat(),'files':files}))
+          PY
+      - name: Copy and install prebuilt release (no build on server)
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s' "$SSH_KEY" | base64 -d > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           SSH="ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=accept-new -p ${SSH_PORT:-22}"
-          $SSH "$SSH_USER@$SSH_HOST" 'mkdir -p ~/ai/downloads'
-          files=$(find dl -type f \( -name '*.dmg' -o -name '*.exe' -o -name '*.zip' -o -name '*.yml' -o -name '*.blockmap' \))
-          echo "ไฟล์ที่จะส่ง:"; echo "$files"
-          [ -n "$files" ] || { echo 'ไม่พบ installer'; exit 1; }
-          scp -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=accept-new -P ${SSH_PORT:-22} $files "$SSH_USER@$SSH_HOST:~/ai/downloads/"
-          $SSH "$SSH_USER@$SSH_HOST" 'ls -lh ~/ai/downloads'
+          stage="ai/downloads/.staging-$GITHUB_RUN_ID"
+          $SSH "$SSH_USER@$SSH_HOST" "mkdir -p ~/$stage"
+          scp -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=accept-new -P "${SSH_PORT:-22}" release/* "$SSH_USER@$SSH_HOST:$stage/"
+          $SSH "$SSH_USER@$SSH_HOST" "bash -se -- '$GITHUB_RUN_ID'" <<'REMOTE'
+          set -euo pipefail
+          cd ~/ai/downloads/.staging-"$1"
+          sha512sum -c CHECKSUMS.sha512
+          # Publish installers atomically, then update feeds after the files exist.
+          for file in *.dmg *.exe *.zip *.blockmap; do
+            if [ -f "$file" ]; then mv -f -- "$file" ../; fi
+          done
+          for file in *.yml release.json; do
+            if [ -f "$file" ]; then mv -f -- "$file" ../; fi
+          done
+          rm CHECKSUMS.sha512
+          cd ..
+          rmdir ".staging-$1"
+          REMOTE
+      - name: Check public downloads without downloading large installers
+        run: |
+          set -euo pipefail
+          curl -fsSI --max-time 20 https://ai.charoenlap.com/downloads/AI-Agent-mac.dmg > /dev/null
+          curl -fsSI --max-time 20 https://ai.charoenlap.com/downloads/AI-Agent-win-setup.exe > /dev/null
