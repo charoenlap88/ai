@@ -1,0 +1,60 @@
+# Production security and token controls
+
+Deployment builds and tests on the GitHub Actions runner. The deploy job downloads
+that artifact, copies it into the existing `~/ai` application directory and restarts
+`ai-agent` with PM2. No build, npm install or dependency compilation runs on the
+production host. The application uses Node.js built-ins only (Node 20.3+).
+Runtime data and `.env` are excluded from rsync deletion.
+
+Only the HTML entry point, icons/manifest, installer downloads and generated
+user files are served. Source, environment files, accounts, sessions, backups and
+login tokens are never public static files. Legacy login tokens are rejected;
+users must sign in again. New sessions expire after seven days.
+
+Registration is closed by default. `ALLOW_REGISTRATION=1` permits applications
+that remain pending until an administrator approves them. Password registration
+cannot grant admin privileges based on a claimed email address.
+
+Default spending controls (configured in the server environment):
+
+| Variable | Default |
+| --- | ---: |
+| MAX_ROUNDS | 12 |
+| MAX_REQUEST_TOKENS | 50000 |
+| MAX_OUTPUT_TOKENS | 2048 |
+| MAX_CONTEXT_BYTES | 40000 |
+| DAILY_TOKEN_LIMIT | 250000 per account |
+| GLOBAL_DAILY_TOKEN_LIMIT | 1000000 across accounts |
+| MAX_CONCURRENT_RUNS | 2 across accounts; one per account |
+| LLM_TIMEOUT_MS | 120000 |
+
+Daily counters use Asia/Bangkok and are persisted in the existing users database.
+Each provider call reserves input UTF-8 bytes plus 1024 overhead and the maximum
+output allowance before sending it, then reconciles with reported usage. If a
+connection is lost or cancelled before the provider reports usage, the reservation
+is retained as a conservative estimate. Logs mark `estimated: true`; these local
+estimates are not the provider's final bill. Failed HTTP requests refund the
+reservation. Earlier successful rounds remain charged if a later round fails.
+Provider calls are not automatically retried. Both scheduled jobs and companion
+requests use the same limits. Client disconnect aborts the upstream request;
+already generated tokens may still be billed by the provider.
+
+The context keeps at most eight complete recent user turns and limits tool
+results to 6000 characters. An oversized current turn is rejected rather than
+silently changing its request. Schedules must be at least five minutes apart and
+can only be run or deleted by their owner.
+
+## Incident follow-up
+
+The previous deployment exposed environment settings, login tokens, password
+hashes and user extension credentials. Blocking the files does not invalidate
+copies already taken. Revoke the exposed DeepSeek key and install a new one;
+rotate any other secrets present in those settings and user integrations.
+Password accounts should change their passwords. This release invalidates the
+old application sessions, but cannot revoke credentials at external providers.
+
+## Verification
+
+Run `npm run check` and `npm test`. Tests use isolated temporary data and a mock
+provider; they do not call the paid DeepSeek API. Deployment also verifies the
+public homepage and checks that private resources return HTTP 404.

@@ -487,8 +487,8 @@ function showThoughts(id){ const list=thoughts[id]||[];
   }).join('') : '<div class="hint" style="padding:20px">ไม่มีขั้นตอน</div>';
   $('ovThink').classList.add('on'); }
 let genController=null;
-function setSending(on){ const b=$('sendBtn'); b.textContent=on?'หยุด':'ส่ง'; b.onclick=on?stopGen:send; b.classList.toggle('stop',on); }
-function stopGen(){ if(genController) genController.abort(); }
+function setSending(on){ const b=$('sendBtn'); b.textContent=on?'หยุด':'ส่ง'; b.onclick=on?stopGen:send; b.classList.toggle('stop',on); b.style.display=(voiceMode&&!on)?'none':''; }
+function stopGen(){ if(genController) genController.abort(); if(recog){ recog.onresult=null; try{ recog.abort(); }catch{} } stopSpeak(); }
 function msgActions(text){
   const d=document.createElement('div'); d.className='msgact';
   const c=document.createElement('button'); c.className='mab'; c.innerHTML=ic('copy',13)+' คัดลอก'; c.onclick=()=>{ navigator.clipboard.writeText(text); const o=c.innerHTML; c.innerHTML=ic('check',13)+' คัดลอกแล้ว'; setTimeout(()=>c.innerHTML=o,1300); };
@@ -527,6 +527,7 @@ async function send(){
   const steps=[]; let result=null, streamEl=null;
   try{
     const resp=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({messages:history,allowWrite:$('allowWrite').checked,allowShell:$('allowShell').checked,root:currentRoot,agentId:currentAgent?currentAgent.id:undefined}),signal:genController.signal});
+    if(!resp.ok){ const err=await resp.json(); throw new Error(err.error||'ส่งข้อความไม่สำเร็จ'); }
     const reader=resp.body.getReader(), dec=new TextDecoder(); let buf='';
     for(;;){
       const {value,done}=await reader.read(); if(done)break;
@@ -537,7 +538,7 @@ async function send(){
         if(ev.type==='step'){ steps.push(ev.text); thinking.textContent=steps.slice(-10).join('\n'); thinking.scrollTop=1e9; $('chat').scrollTop=1e9; }
         else if(ev.type==='delta'){ if(ev.text===null){ if(streamEl){streamEl.remove();streamEl=null;} } else { if(!streamEl){ streamEl=add('bot',''); $('chat').appendChild(thinking); } streamEl.textContent+=ev.text; $('chat').appendChild(thinking); $('chat').scrollTop=1e9; } } // สตรีมคำตอบทีละคำ
         else if(ev.type==='notify'){ steps.push('แจ้ง: '+ev.text); add('bot', fmt(ev.text)); $('chat').appendChild(thinking); $('chat').scrollTop=1e9; } // ข้อความสด (แผน/ความคืบหน้า)
-        else if(ev.type==='error'){ throw new Error(ev.error); }
+        else if(ev.type==='error'){ if(ev.used!=null&&me){ me.used=ev.used; renderUser(); } throw new Error(ev.error); }
         else if(ev.type==='done'){ result=ev; }
       }
     }
@@ -598,7 +599,7 @@ async function runSchedNow(id){ $('sc_msg').style.color='#8a90a6'; $('sc_msg').t
 async function delSched(id){ if(!await confirmBox('ลบงานนี้?','ลบงานตามเวลา'))return; await fetch('/api/schedules/'+id,{method:'DELETE'}); loadSchedList(); }
 
 // ---- Auth / Admin (เฟส 1) ----
-function toggleReg(){ regMode=!regMode; $('login_sub').textContent=regMode?'สมัครสมาชิก (ใช้ได้ทันที)':'เข้าสู่ระบบ'; $('lg_btn').textContent=regMode?'สมัคร':'เข้าสู่ระบบ'; $('lg_toggle_txt').textContent=regMode?'มีบัญชีแล้ว?':'ยังไม่มีบัญชี?'; $('lg_toggle').textContent=regMode?'เข้าสู่ระบบ':'สมัครสมาชิก'; $('lg_msg').textContent=''; }
+function toggleReg(){ regMode=!regMode; $('login_sub').textContent=regMode?'สมัครสมาชิก (รอผู้ดูแลอนุมัติ)':'เข้าสู่ระบบ'; $('lg_btn').textContent=regMode?'สมัคร':'เข้าสู่ระบบ'; $('lg_toggle_txt').textContent=regMode?'มีบัญชีแล้ว?':'ยังไม่มีบัญชี?'; $('lg_toggle').textContent=regMode?'เข้าสู่ระบบ':'สมัครสมาชิก'; $('lg_msg').textContent=''; }
 async function doAuth(){
   const email=$('lg_email').value.trim(), password=$('lg_pass').value;
   $('lg_msg').style.color='#ff8a8a';
@@ -1031,15 +1032,16 @@ function toggleVoice(){
   voiceMode=!voiceMode;
   $('modeBtn').innerHTML=voiceMode?ic('chat',20):ic('mic',20);
   $('inp').style.display=voiceMode?'none':'';
-  $('sendBtn').style.display=voiceMode?'none':'';
+  $('sendBtn').style.display=(voiceMode&&!genController)?'none':'';
   $('voiceBar').style.display=voiceMode?'flex':'none';
-  if(!voiceMode) stopSpeak();
+  if(!voiceMode){ if(recog){ recog.onresult=null; try{ recog.abort(); }catch{} } stopSpeak(); }
 }
 function setMic(state){ // '' | 'listening' | 'speaking'
   const m=$('micBtn'); if(!m) return; m.classList.remove('listening','speaking'); if(state) m.classList.add(state);
   $('voiceStatus').innerHTML = state==='listening' ? ic('mic',15)+' กำลังฟัง... พูดได้เลย' : state==='speaking' ? ic('speaker',15)+' AI กำลังพูด... (แตะเพื่อหยุด)' : 'แตะไมค์เพื่อพูด';
 }
 function micTap(){
+  if(genController){ stopGen(); return; }
   if(listening){ recog&&recog.stop(); return; }
   if(window.speechSynthesis&&speechSynthesis.speaking){ stopSpeak(); return; }
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -1048,7 +1050,8 @@ function micTap(){
   recog.onstart=()=>{ listening=true; setMic('listening'); };
   recog.onerror=()=>{ listening=false; setMic(''); };
   recog.onend=()=>{ listening=false; if(!(window.speechSynthesis&&speechSynthesis.speaking)) setMic(''); };
-  recog.onresult=e=>{ const t=e.results[0][0].transcript; $('inp').value=t; send(); };
+  let submitted=false;
+  recog.onresult=e=>{ if(submitted||!voiceMode||genController) return; const t=e.results[0][0].transcript.trim(); if(!t) return; submitted=true; $('inp').value=t; send(); };
   recog.start();
 }
 let readAloud=localStorage.getItem('dsread')==='1';
@@ -1097,7 +1100,7 @@ if(window.desktop && window.desktop.isDesktop){
     genController=new AbortController(); setSending(true);
     const thinking=add('acts','⏳ เริ่มทำงาน...'); const steps=[];
     try{
-      for(let i=0;i<40;i++){
+      for(let i=0;i<12;i++){
         steps.push('💭 คิด (รอบ '+(i+1)+')'); thinking.textContent=steps.slice(-8).join('\n'); $('chat').scrollTop=1e9;
         const d=await fetch('/api/llm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({messages:history,tools:LOCAL_TOOLS}),signal:genController.signal}).then(r=>r.json());
         if(d.error) throw new Error(d.error);
@@ -1107,11 +1110,11 @@ if(window.desktop && window.desktop.isDesktop){
         for(const tc of m.tool_calls){
           let a; try{ a=JSON.parse(tc.function.arguments||'{}'); }
           catch(e){ steps.push('⚠️ '+tc.function.name+': เนื้อหายาวเกิน แบ่งเขียนใหม่'); thinking.textContent=steps.slice(-8).join('\n'); history.push({role:'tool',tool_call_id:tc.id,content:'อาร์กิวเมนต์ยาวเกินถูกตัด — แบ่งเขียนหลายครั้งด้วย write_file append=true (~150 บรรทัด/ครั้ง)'}); continue; }
-          let out; try{ out=localRunTool(tc.function.name,a); }catch(e){ out='ERROR: '+e.message; }
+          let out; try{ out=await localRunTool(tc.function.name,a); }catch(e){ out='ERROR: '+e.message; }
           steps.push('🔧 '+tc.function.name+' '+(a.path||a.command||'')); thinking.textContent=steps.slice(-8).join('\n'); $('chat').scrollTop=1e9;
           history.push({role:'tool',tool_call_id:tc.id,content:String(out)});
         }
-        if(i===39){ thinking.remove(); add('bot','(หยุดที่ 40 รอบ)'); }
+        if(i===11){ thinking.remove(); add('bot','(หยุดที่ 12 รอบ)'); }
       }
     }catch(e){ thinking.textContent = e.name==='AbortError'?'⏹ หยุดแล้ว':('❌ '+e.message); }
     finally{ genController=null; setSending(false); }

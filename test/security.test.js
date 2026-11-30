@@ -1,0 +1,113 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { scryptSync } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { publicFile, trimMessages } from '../services/security.js';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const waitFor = async (fn, timeout = 5000) => { const end = Date.now() + timeout; while (Date.now() < end) { const value = await fn(); if (value) return value; await new Promise(r => setTimeout(r, 30)); } throw new Error('Timed out'); };
+
+test('static allowlist blocks private files, encoded traversal and symlinks', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-static-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'index.html'), 'hello'); fs.writeFileSync(path.join(dir, '.env'), 'secret');
+    fs.mkdirSync(path.join(dir, 'downloads')); fs.symlinkSync(path.join(dir, '.env'), path.join(dir, 'downloads', 'secret.zip'));
+    for (const p of ['/.env', '/%2eenv', '/server.js', '/users.json', '/tokens.json', '/services/db.js', '/downloads/../.env', '/downloads/secret.zip', '/backups/a.json', '/.git/config']) assert.equal(publicFile(dir, p), null, p);
+    assert.equal(publicFile(dir, '/'), fs.realpathSync(path.join(dir, 'index.html')));
+    fs.writeFileSync(path.join(dir, 'downloads', 'app.dmg'), 'installer'); assert.ok(publicFile(dir, '/downloads/app.dmg'));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('context trims complete older turns and rejects an oversized latest turn', () => {
+  const history = Array.from({ length: 12 }, (_, i) => [{ role: 'user', content: 'u' + i }, { role: 'assistant', content: 'a' + i }]).flat();
+  const out = trimMessages(history); assert.equal(out[0].content, 'u4'); assert.equal(out.length, 16);
+  assert.throws(() => trimMessages([{ role: 'user', content: 'x'.repeat(100001) }]), /บริบทยาว/);
+});
+
+test('real HTTP routes: secret protection, token migration, usage, cancellation, budgets and ownership', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-server-'));
+  for (const name of ['server.js', 'package.json', 'index.html', 'AGENT_RULES.md', 'services']) fs.cpSync(path.join(root, name), path.join(dir, name), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.env'), 'DEEPSEEK_API_KEY=not-a-real-key');
+  const port = 22000 + Math.floor(Math.random() * 10000), log = path.join(dir, 'mock.log'); fs.writeFileSync(log, '');
+  const env = { ...process.env, PORT: String(port), ADMIN_EMAIL: 'admin@test.local', ADMIN_PASSWORD: 'a-test-password-only', DEEPSEEK_API_KEY: 'mock', FIREBASE_SA: '', FIREBASE_DB_URL: '', MOCK_LOG: log, MAX_ROUNDS: '3', MAX_REQUEST_TOKENS: '50000', MAX_OUTPUT_TOKENS: '2048', DAILY_TOKEN_LIMIT: '100000', GLOBAL_DAILY_TOKEN_LIMIT: '200000', ALLOW_REGISTRATION: '0' };
+  const salt = Buffer.alloc(16, 1);
+  fs.writeFileSync(path.join(dir, 'users.json'), JSON.stringify([{ id: 'fixture-admin', email: env.ADMIN_EMAIL, pass_hash: salt.toString('hex') + ':' + scryptSync(env.ADMIN_PASSWORD, salt, 64).toString('hex'), role: 'admin', status: 'approved', quota: 0, used: 0 }]));
+  fs.writeFileSync(path.join(dir, 'tokens.json'), JSON.stringify({ 'legacy-token': 'fixture-admin' }));
+  const child = spawn(process.execPath, ['--import', path.join(root, 'test/mock-provider.js'), 'server.js'], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = ''; child.stdout.on('data', d => output += d); child.stderr.on('data', d => output += d);
+  const base = 'http://127.0.0.1:' + port;
+  const req = (route, body, token, signal) => fetch(base + route, { method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body), signal });
+  try {
+    await waitFor(async () => { try { return (await req('/')).status === 200; } catch { if (child.exitCode != null) throw new Error(output); return false; } });
+    const uid = JSON.parse(fs.readFileSync(path.join(dir, 'users.json')))[0].id;
+    let token;
+    const login = async () => { const r = await req('/api/auth/login', { email: 'admin@test.local', password: env.ADMIN_PASSWORD }); assert.equal(r.status, 200); token = (await r.json()).token; };
+    await login();
+    await t.test('anonymous secrets and source denied; registration closed', async () => {
+      for (const route of ['/.env', '/users.json', '/tokens.json', '/server.js', '/services/google.js', '/schedules.json', '/.git/config']) assert.equal((await req(route)).status, 404, route);
+      assert.equal((await req('/api/llm', { messages: [] })).status, 401);
+      assert.equal((await req('/api/auth/register', { email: 'any@test.local', password: 'long-test-password' })).status, 403);
+    });
+    await t.test('legacy login tokens rejected', async () => {
+      const saved = JSON.parse(fs.readFileSync(path.join(dir, 'tokens.json'))); assert.equal(saved[token].version, 2); assert.ok(saved[token].expires > Date.now());
+      assert.equal((await req('/api/auth/me', undefined, 'legacy-token')).status, 401);
+    });
+    const ask = async text => { const r = await req('/api/chat', { messages: [{ role: 'user', content: text }] }, token); return { status: r.status, text: await r.text() }; };
+    await t.test('streamed and companion usage persisted exactly once', async () => {
+      const result = await ask('hello'); assert.match(result.text, /"type":"done"/);
+      const done = result.text.trim().split('\n').map(JSON.parse).find(x => x.type === 'done'); assert.equal(done.used, 100); assert.equal(done.tokens, 100);
+      const r = await req('/api/llm', { messages: [{ role: 'user', content: 'hi' }] }, token); const j = await r.json(); assert.equal(j.used, 200);
+    });
+    await t.test('later provider error retains earlier billed rounds, without retry', async () => {
+      await ask('later-error'); const me = await (await req('/api/auth/me', undefined, token)).json(); assert.equal(me.used, 300);
+      assert.equal(fs.readFileSync(log, 'utf8').split('\n').filter(x => x && JSON.parse(x).text === 'later-error').length, 2);
+    });
+    await t.test('round cap prevents runaway tool calls', async () => {
+      const result = await ask('loop'); assert.match(result.text, /หยุดที่ 3 รอบ/);
+      assert.equal(fs.readFileSync(log, 'utf8').split('\n').filter(x => x && JSON.parse(x).text === 'loop').length, 3);
+    });
+    await t.test('duplicate work rejected and disconnect aborts upstream', async () => {
+      const controller = new AbortController(); const promise = req('/api/llm', { messages: [{ role: 'user', content: 'slow' }] }, token, controller.signal).catch(e => e);
+      await waitFor(() => fs.readFileSync(log, 'utf8').includes('"text":"slow"'));
+      assert.equal((await req('/api/llm', { messages: [{ role: 'user', content: 'duplicate' }] }, token)).status, 429);
+      controller.abort(); await promise;
+      await waitFor(() => fs.readFileSync(log, 'utf8').includes('"event":"abort"'));
+      await waitFor(async () => (await req('/api/llm', { messages: [{ role: 'user', content: 'after-abort' }] }, token)).status === 200);
+    });
+    await t.test('oversize messages and foreign schedules cannot trigger provider work', async () => {
+      const before = fs.readFileSync(log, 'utf8'); const r = await req('/api/llm', { messages: [{ role: 'user', content: 'x'.repeat(100001) }] }, token); assert.equal(r.status, 413);
+      assert.equal((await req('/api/schedules/not-owned/run', {}, token)).status, 403);
+      assert.equal((await req('/api/schedules', { prompt: 'repeat', everyMin: -1 }, token)).status, 400);
+      assert.equal(fs.readFileSync(log, 'utf8'), before);
+    });
+    await t.test('remaining quota blocks a provider call before spending', async () => {
+      const me = await (await req('/api/auth/me', undefined, token)).json();
+      const updated = await fetch(base + '/api/users/' + uid, { method: 'PUT', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ quota: me.used + 100 }) }); assert.equal(updated.status, 200);
+      const before = fs.readFileSync(log, 'utf8');
+      assert.equal((await req('/api/llm', { messages: [{ role: 'user', content: 'no-budget' }] }, token)).status, 403);
+      assert.equal(fs.readFileSync(log, 'utf8'), before);
+    });
+    await t.test('daily counters are persisted and usage logs contain no credentials', async () => {
+      const u = JSON.parse(fs.readFileSync(path.join(dir, 'users.json'))).find(x => x.id === uid); assert.equal(u.used, u.dailyUsage.tokens); assert.ok(u.used > 700);
+      assert.match(output, /"event":"llm_usage"/); assert.ok(!output.includes(env.ADMIN_PASSWORD)); assert.ok(!output.includes(token));
+    });
+    await t.test('daily and global caps survive process restart', async () => {
+      await fetch(base + '/api/users/' + uid, { method: 'PUT', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ quota: 0 }) });
+      child.kill('SIGTERM'); await once(child, 'exit');
+      const used = JSON.parse(fs.readFileSync(path.join(dir, 'users.json')))[0].dailyUsage.tokens;
+      for (const overrides of [{ DAILY_TOKEN_LIMIT: String(used) }, { GLOBAL_DAILY_TOKEN_LIMIT: String(used) }]) {
+        const next = spawn(process.execPath, ['--import', path.join(root, 'test/mock-provider.js'), 'server.js'], { cwd: dir, env: { ...env, ...overrides }, stdio: 'ignore' });
+        try {
+          await waitFor(async () => { try { return (await req('/')).status === 200; } catch { return false; } });
+          await login(); const before = fs.readFileSync(log, 'utf8');
+          const r = await req('/api/llm', { messages: [{ role: 'user', content: 'daily-cap' }] }, token); assert.equal(r.status, 403);
+          assert.equal(fs.readFileSync(log, 'utf8'), before);
+        } finally { next.kill('SIGTERM'); if (next.exitCode === null) await once(next, 'exit'); }
+      }
+    });
+  } finally { if (child.exitCode === null && child.signalCode === null) { child.kill('SIGTERM'); await once(child, 'exit'); } fs.rmSync(dir, { recursive: true, force: true }); }
+});

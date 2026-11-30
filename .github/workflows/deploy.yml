@@ -1,53 +1,107 @@
 name: Deploy (main → production)
 
-# main ถูก merge → build บน GitHub → ส่ง dist ขึ้น VPS → restart
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-agent-production
+  cancel-in-progress: false
 
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Check and test security boundaries
+        run: |
+          npm run check
+          npm test
+      - name: Build deployable files on GitHub runner
+        run: |
+          npm run build
+          printf '%s\n' "$GITHUB_SHA" > dist/REVISION
+          test ! -e dist/.env
+          test ! -e dist/users.json
+          test ! -e dist/tokens.json
+          test ! -e dist/test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-production
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
   deploy:
+    needs: build
     runs-on: ubuntu-latest
     environment: main
     env:
       SSH_HOST: ${{ secrets.SSH_HOST }}
       SSH_USER: ${{ secrets.SSH_USER }}
       SSH_PORT: ${{ secrets.SSH_PORT }}
+      SSH_KEY: ${{ secrets.SSH_KEY }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: '20'
-
-      - name: ตรวจ syntax
-        run: node --check server.js
-
-      - name: build dist
-        run: npm run build
-
-      - name: ตรวจ secrets (ไม่โชว์ค่า)
+          name: ai-production
+          path: dist
+      - name: Configure deployment SSH
         run: |
-          echo "SSH_HOST len=${#SSH_HOST}  SSH_USER len=${#SSH_USER}  SSH_PORT='${SSH_PORT:-22}'"
-          [ -n "$SSH_HOST" ] || { echo '❌ SSH_HOST ว่าง — ยังไม่ได้บันทึก secret'; exit 1; }
-          [ -n "$SSH_USER" ] || { echo '❌ SSH_USER ว่าง'; exit 1; }
-
-      - name: ตั้งค่า SSH key
-        run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.SSH_KEY }}" | base64 -d > ~/.ssh/id_ed25519
+          set -euo pipefail
+          test -n "$SSH_HOST"
+          test -n "$SSH_USER"
+          install -d -m 700 ~/.ssh
+          printf '%s' "$SSH_KEY" | base64 -d > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          ssh-keygen -y -f ~/.ssh/id_ed25519 >/dev/null && echo "✅ private key อ่านได้"
-
-      - name: ส่ง dist ขึ้น server (ไม่แตะ .env / ข้อมูล user)
+          ssh-keygen -y -f ~/.ssh/id_ed25519 > /dev/null
+      - name: Copy prebuilt artifact (no build or npm install on server)
         run: |
-          rsync -az --delete \
+          set -euo pipefail
+          rsync -az --delete --delay-updates \
             --exclude='.env' --exclude='users.json' --exclude='tokens.json' \
-            --exclude='schedules.json' --exclude='sessions' --exclude='.ds-backups' --exclude='uploads' --exclude='downloads' --exclude='workspaces' --exclude='userfiles' --exclude='backups' \
+            --exclude='schedules.json' --exclude='sessions' --exclude='.ds-backups' \
+            --exclude='uploads' --exclude='downloads' --exclude='workspaces' \
+            --exclude='userfiles' --exclude='backups' \
             -e "ssh -i ~/.ssh/id_ed25519 -p ${SSH_PORT:-22} -o StrictHostKeyChecking=accept-new" \
             dist/ "$SSH_USER@$SSH_HOST:/home/$SSH_USER/ai/"
-
-      - name: restart แอปด้วย pm2
+      - name: Restart existing app and check locally
         run: |
-          ssh -i ~/.ssh/id_ed25519 -p ${SSH_PORT:-22} -o StrictHostKeyChecking=accept-new \
-            "$SSH_USER@$SSH_HOST" \
-            "cd ~/ai && (grep -q '^GOOGLE_CLIENT_ID_DESKTOP=' .env 2>/dev/null || echo 'GOOGLE_CLIENT_ID_DESKTOP=435463760499-kkf0uj2t7i5jb14md609abd15i41jte5.apps.googleusercontent.com' >> .env) && (pm2 reload ai-agent --update-env || pm2 start server.js --name ai-agent) && pm2 save"
+          set -euo pipefail
+          ssh -i ~/.ssh/id_ed25519 -p "${SSH_PORT:-22}" -o StrictHostKeyChecking=accept-new \
+            "$SSH_USER@$SSH_HOST" 'bash -se' <<'REMOTE'
+          set -euo pipefail
+          cd ~/ai
+          # Artifact is ready to run: no compilation or dependency installation here.
+          test -s REVISION
+          pm2 restart ai-agent --update-env
+          pm2 save
+          for attempt in $(seq 1 20); do
+            if curl -fsS --max-time 3 http://127.0.0.1:4040/api/config > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS --max-time 5 http://127.0.0.1:4040/ > /dev/null
+          for resource in .env users.json tokens.json server.js services/db.js schedules.json; do
+            code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:4040/$resource")
+            test "$code" = 404 || { echo "Private resource not blocked: $resource ($code)"; exit 1; }
+          done
+          printf 'Installed revision: '; cat REVISION
+          REMOTE
+      - name: Verify public production boundary
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 5 --retry-delay 2 --max-time 15 https://ai.charoenlap.com/ -o /tmp/ai-index.html
+          grep -q '<title>AI Agent</title>' /tmp/ai-index.html
+          for resource in .env users.json tokens.json server.js services/db.js schedules.json; do
+            code=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "https://ai.charoenlap.com/$resource")
+            test "$code" = 404 || { echo "Private resource not blocked: $resource ($code)"; exit 1; }
+          done

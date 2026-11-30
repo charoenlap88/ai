@@ -16,7 +16,9 @@ jobs:
         with:
           node-version: '20'
       - name: ตรวจ syntax
-        run: node --check server.js
+        run: |
+          npm run check
+          npm test
       - name: build dist
         run: npm run build
       - name: upload artifact
