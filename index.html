@@ -444,11 +444,11 @@ let browseRequest=0;
 async function loadRoot(){ const d = await fetch('/api/root').then(r=>r.json()); defaultRoot=d.root; if(!currentRoot) currentRoot=d.root; noKey=!d.hasKey; renderRoot(); }
 function renderRoot(){ $('rootbox').textContent=activeRoot()||'ยังไม่ได้เลือกโฟลเดอร์';renderComposer(); }
 async function openBrowse(path){
-  const seq=++browseRequest;$('browseUseBtn').disabled=true;
-  try{const d=await api('/api/browse?path='+encodeURIComponent(path||''));if(seq!==browseRequest)return;browsePath=d.path;$('curPath').textContent=d.path;$('browseInput').value=d.path;$('dirList').replaceChildren();
+  const seq=++browseRequest;let loaded=false;$('browseUseBtn').disabled=true;
+  try{const d=await api('/api/browse?path='+encodeURIComponent(path||''));if(seq!==browseRequest)return;loaded=true;browsePath=d.path;$('curPath').textContent=d.path;$('browseInput').value=d.path;$('dirList').replaceChildren();
     const rows=[{name:'.. ขึ้นหนึ่งระดับ',path:d.parent},...d.dirs.map(name=>({name,path:d.path.replace(/\/$/,'')+'/'+name}))];
     for(const row of rows){const b=document.createElement('button');b.className='dir-choice';b.innerHTML=ic('folder',15);b.append(document.createTextNode(' '+row.name));b.onclick=()=>openBrowse(row.path);$('dirList').append(b);}$('ov').classList.add('on');
-  }catch(e){if(seq===browseRequest)toast('เปิดโฟลเดอร์ไม่สำเร็จ: '+e.message);}finally{if(seq===browseRequest)$('browseUseBtn').disabled=false;}
+  }catch(e){if(seq===browseRequest)toast('เปิดโฟลเดอร์ไม่สำเร็จ: '+e.message);}finally{if(seq===browseRequest)$('browseUseBtn').disabled=!loaded;}
 }
 function closeBrowse(){browseRequest++; $('ov').classList.remove('on'); }
 function useFolder(){ currentRoot=browsePath; renderRoot(); closeBrowse();persistComposer(); } // ตั้ง root ของ session ปัจจุบัน (ไม่ global)

@@ -765,6 +765,7 @@ const server = http.createServer(async (req, res) => {
       const selection = modelSelection(model, reasoningEffort);
       // ความปลอดภัย: แก้ไฟล์/รันคำสั่ง + เลือกโฟลเดอร์อิสระ = admin เท่านั้น · user อื่นถูกขังใน sandbox (กันแก้/ลบ/อ่านไฟล์ server)
       const isAdmin = me.role === 'admin';
+      if(isAdmin && root && (typeof root !== 'string' || !fs.existsSync(root) || !fs.statSync(root).isDirectory()))return J(res,400,{error:'ไม่พบโฟลเดอร์ที่เลือก กรุณาเลือกโฟลเดอร์ทำงานใหม่'});
       const aw = isAdmin && !!allowWrite, ash = isAdmin && !!allowShell;
       const useRoot = isAdmin
         ? ((root && fs.existsSync(root) && fs.statSync(root).isDirectory()) ? path.resolve(root) : DEFAULT_ROOT)

@@ -93,7 +93,9 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
       await waitFor(async () => (await req('/api/llm', { messages: [{ role: 'user', content: 'after-abort' }] }, token)).status === 200);
     });
     await t.test('oversize messages and foreign schedules cannot trigger provider work', async () => {
-      const before = fs.readFileSync(log, 'utf8'); const r = await req('/api/llm', { messages: [{ role: 'user', content: 'x'.repeat(100001) }] }, token); assert.equal(r.status, 413);
+      const before = fs.readFileSync(log, 'utf8');
+      assert.equal((await req('/api/chat',{root:path.join(dir,'missing-project'),messages:[{role:'user',content:'wrong-folder'}]},token)).status,400);
+      const r = await req('/api/llm', { messages: [{ role: 'user', content: 'x'.repeat(100001) }] }, token); assert.equal(r.status, 413);
       assert.equal((await req('/api/schedules/not-owned/run', {}, token)).status, 403);
       assert.equal((await req('/api/schedules', { prompt: 'repeat', everyMin: -1 }, token)).status, 400);
       assert.equal(fs.readFileSync(log, 'utf8'), before);
