@@ -4,7 +4,7 @@ const original = globalThis.fetch;
 globalThis.fetch = async (url, options) => {
   if (String(url) !== 'https://api.deepseek.com/chat/completions') return original(url, options);
   const p = JSON.parse(options.body), text = p.messages.find(m => m.role === 'user')?.content || '';
-  const record = event => fs.appendFileSync(process.env.MOCK_LOG, JSON.stringify({ event, text, maxTokens: p.max_tokens }) + '\n');
+  const record = event => fs.appendFileSync(process.env.MOCK_LOG, JSON.stringify({ event, text, maxTokens: p.max_tokens, model:p.model, thinking:p.thinking?.type, effort:p.reasoning_effort, hasReasoning:p.messages.some(m=>m.reasoning_content) }) + '\n');
   record('start');
   if (text === 'provider-error' || (text === 'later-error' && p.messages.some(m => m.role === 'tool'))) return new Response('{}', { status: 503 });
   if (text === 'slow') {
@@ -13,10 +13,13 @@ globalThis.fetch = async (url, options) => {
       options.signal.addEventListener('abort', () => { clearTimeout(timer); record('abort'); reject(options.signal.reason); }, { once: true });
     });
   }
-  const m = text === 'later-error' || text === 'loop'
+  const m = text === 'later-error' || text === 'loop' || (text === 'reasoning-tool' && !p.messages.some(m=>m.role==='tool'))
     ? { role: 'assistant', content: null, tool_calls: [{ id: 't1', type: 'function', function: { name: 'notify', arguments: JSON.stringify({ message: 'step ' + p.messages.length }) } }] }
     : { role: 'assistant', content: 'สวัสดี' };
-  if (!p.stream) return Response.json({ choices: [{ message: m }], usage: { total_tokens: 100 } });
-  const delta = { content: m.content, tool_calls: m.tool_calls?.map((t, index) => ({ ...t, index })) };
-  return new Response('data: ' + JSON.stringify({ choices: [{ delta }] }) + '\n\ndata: ' + JSON.stringify({ usage: { total_tokens: 100 }, choices: [{ finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n');
+  if(text==='empty-limit')m.content=null;
+  if(text==='local-read'&&!p.messages.some(m=>m.role==='tool')){m.content=null;m.tool_calls=[{id:'read1',type:'function',function:{name:'read_file',arguments:JSON.stringify({path:'README.md'})}}];}
+  if(p.thinking?.type==='enabled')m.reasoning_content='Mock reasoning metadata';
+  if (!p.stream) return Response.json({ choices: [{ message: m,finish_reason:text==='empty-limit'?'length':'stop' }], usage: { total_tokens: 100 } });
+  const delta = { content: m.content, reasoning_content:m.reasoning_content, tool_calls: m.tool_calls?.map((t, index) => ({ ...t, index })) };
+  return new Response('data: ' + JSON.stringify({ choices: [{ delta }] }) + '\n\ndata: ' + JSON.stringify({ usage: { total_tokens: 100 }, choices: [{ finish_reason: text==='empty-limit'?'length':'stop' }] }) + '\n\ndata: [DONE]\n\n');
 };

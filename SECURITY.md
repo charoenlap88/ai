@@ -73,3 +73,18 @@ through the OS dialog. Commands can be cancelled and no longer block the rendere
 The Companion workflow builds Windows and universal macOS installers on GitHub,
 verifies copied checksums on the host, and publishes update feeds after binaries.
 The server only receives the prebuilt files; it does not build installers.
+
+## Working directory and model picker
+
+The composer always shows the active workspace and directory. In the desktop app,
+"This computer" uses the operating system directory chooser and the main process
+must authorize the chosen folder before tools run. Saved directories are checked
+again after an app restart. In the browser, filesystem access is to the server;
+only administrators can browse and select server directories. Other accounts keep
+their existing sandbox. Choosing local files does not grant server filesystem access.
+
+Model IDs and thinking effort are validated server-side for both `/api/chat` and
+`/api/llm`. Flash and Pro use the current DeepSeek model IDs; retired chat/reasoner
+IDs are migrated. Model, thinking mode, workspace type and directory are saved per
+chat. Thinking metadata is retained for tool continuations. Existing quota,
+concurrency, context and output limits still apply to every selection.

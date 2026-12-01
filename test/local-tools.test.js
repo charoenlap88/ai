@@ -11,7 +11,7 @@ test('desktop local tools are asynchronous, scoped to chosen roots and cancellab
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ds-desktop-')); const local = createLocalTools();
   try {
     await assert.rejects(local.listDir(root), /เลือกโฟลเดอร์/);
-    await local.selectRoot(root);
+    assert.equal(await local.hasFolder(root),false);await local.selectRoot(root);assert.equal(await local.hasFolder(root),true);
     await local.writeFile(root, 'note.txt', 'hello', false); await local.writeFile(root, 'note.txt', ' world', true);
     assert.equal(await local.readFile(root, 'note.txt'), 'hello world');
     await assert.rejects(local.readFile(root, '../escape'), /นอกโฟลเดอร์/);

@@ -205,6 +205,7 @@
   </div>
   <div id="attachBar" style="display:none;padding:7px 16px;background:#141722;border-top:1px solid #262a38;font-size:12.5px;color:#8ab4ff"></div>
   <div class="composer-note"><span id="activityLabel">AI อาจให้ข้อมูลคลาดเคลื่อน โปรดตรวจสอบเรื่องสำคัญ</span><span>Enter ส่ง · Shift + Enter ขึ้นบรรทัด</span></div>
+  <div class="composer-workspace"><select id="workspaceMode" aria-label="ตำแหน่งทำงาน" onchange="changeWorkspace()"><option value="local" id="workspaceLocal">เครื่องนี้</option><option value="server">เซิร์ฟเวอร์</option></select><span class="workspace-divider"></span><button id="workspacePathBtn" class="workspace-path" onclick="chooseWorkingFolder()" aria-label="เลือกโฟลเดอร์ทำงาน"><span data-icon="folder"></span><span id="workspacePath">เลือกโฟลเดอร์ทำงาน</span><span class="workspace-chevron">⌄</span></button><span id="workspaceHint" class="workspace-hint"></span></div>
   <div class="foot">
     <div id="slashMenu"></div>
     <input type="file" id="fileInp" style="display:none" onchange="attachFile(this.files[0])" accept="image/*,.pdf,.docx,.txt,.csv,.md,.json,.js,.py,.ts,.html,.css,.xml,.log">
@@ -213,6 +214,7 @@
     <button class="ib" id="readBtn" aria-pressed="false" onclick="toggleRead()" title="อ่านคำตอบออกเสียง" style="display:flex;align-items:center;justify-content:center"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a9 9 0 0 1 0 14"/></svg></button>
     <button class="ib" id="modeBtn" aria-pressed="false" onclick="toggleVoice()" title="สลับโหมดเสียง/พิมพ์" style="display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/></svg></button>
     <textarea id="inp" placeholder="ถามอะไร หรือเริ่มทำสิ่งใหม่ด้วยกัน..." aria-label="ข้อความถึง AI Agent"></textarea>
+    <div class="composer-options"><select id="permissionSelect" aria-label="สิทธิ์การทำงาน" onchange="changePermission()"><option value="read">อ่านอย่างเดียว</option><option value="write">แก้ไขไฟล์ได้</option><option value="full">แก้ไขและรันคำสั่ง</option></select><select id="modelSelect" aria-label="โมเดล AI" onchange="changeModel()"><option value="deepseek-flash">DeepSeek Flash</option><option value="deepseek-v4-pro">DeepSeek Pro</option></select><select id="effortSelect" title="โหมดคิดใช้โควตา token ร่วมกับคำตอบ" aria-label="ระดับการคิด" onchange="changeModel()"><option value="none">ตอบเร็ว</option><option value="low">คิดเล็กน้อย</option><option value="high">คิดละเอียด</option><option value="max">คิดสูงสุด</option></select></div>
     <button class="send" id="sendBtn" onclick="send()">ส่ง</button>
     <div id="voiceBar" style="display:none;flex:1;align-items:center;gap:14px">
       <button id="micBtn" class="mic" onclick="micTap()" title="แตะเพื่อพูด">
@@ -225,10 +227,10 @@
 
 <div class="overlay" id="ov" onclick="if(event.target===this)closeBrowse()">
   <div class="modal">
-    <h3>เลือกโฟลเดอร์</h3>
+    <h3>เลือกโฟลเดอร์บนเซิร์ฟเวอร์</h3><div class="browse-path-input"><label for="browseInput">Path ที่ต้องการทำงาน</label><div><input id="browseInput" placeholder="/home/your-project" onkeydown="if(event.key==='Enter')openBrowse(this.value)"><button class="btn" onclick="openBrowse($('browseInput').value)">ไปยังโฟลเดอร์</button></div></div>
     <div class="cur" id="curPath"></div>
     <div class="dl" id="dirList"></div>
-    <div class="mfoot"><button class="btn" onclick="closeBrowse()">ยกเลิก</button><button class="btn pri" onclick="useFolder()">ใช้โฟลเดอร์นี้</button></div>
+    <div class="mfoot"><button class="btn" onclick="closeBrowse()">ยกเลิก</button><button class="btn pri" id="browseUseBtn" onclick="useFolder()">ใช้โฟลเดอร์นี้</button></div>
   </div>
 </div>
 
@@ -436,13 +438,80 @@ function imgErr(img){ const s=img.previousElementSibling; if(s&&s.classList.cont
 function zoomImg(src){ $('ovImgSrc').src=src; $('ovImg').classList.add('on'); }
 async function dlImg(src){ try{ const r=await fetch(src); const b=await r.blob(); const u=URL.createObjectURL(b); const a=document.createElement('a'); a.href=u; a.download='ai-image-'+Date.now()+'.png'; a.click(); setTimeout(()=>URL.revokeObjectURL(u),8000); }catch{ window.open(src,'_blank'); } }
 let history = [], currentId = null, browsePath = '', defaultRoot = '', currentRoot = '', noKey = false, thoughts = {};
+let browseRequest=0;
 
 // ---- root / folder ----
 async function loadRoot(){ const d = await fetch('/api/root').then(r=>r.json()); defaultRoot=d.root; if(!currentRoot) currentRoot=d.root; noKey=!d.hasKey; renderRoot(); }
-function renderRoot(){ $('rootbox').innerHTML = esc(currentRoot) + (noKey?' <span style="color:#ff8a8a">(ไม่มี key)</span>':''); }
-async function openBrowse(path){ const d = await fetch('/api/browse?path='+encodeURIComponent(path||'')).then(r=>r.json()); if(d.error) return alertBox(d.error); browsePath=d.path; $('curPath').innerHTML=ic('folder',14)+' '+esc(d.path); $('dirList').innerHTML='<div onclick="openBrowse(\''+d.parent.replace(/\\/g,'\\\\').replace(/'/g,"\\'")+'\')">'+ic('folder',14)+' .. (ขึ้นบน)</div>'+d.dirs.map(n=>`<div onclick="openBrowse('${(d.path+'/'+n).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}')">${ic('folder',14)} ${esc(n)}</div>`).join(''); $('ov').classList.add('on'); }
-function closeBrowse(){ $('ov').classList.remove('on'); }
-function useFolder(){ currentRoot=browsePath; renderRoot(); closeBrowse(); } // ตั้ง root ของ session ปัจจุบัน (ไม่ global)
+function renderRoot(){ $('rootbox').textContent=activeRoot()||'ยังไม่ได้เลือกโฟลเดอร์';renderComposer(); }
+async function openBrowse(path){
+  const seq=++browseRequest;$('browseUseBtn').disabled=true;
+  try{const d=await api('/api/browse?path='+encodeURIComponent(path||''));if(seq!==browseRequest)return;browsePath=d.path;$('curPath').textContent=d.path;$('browseInput').value=d.path;$('dirList').replaceChildren();
+    const rows=[{name:'.. ขึ้นหนึ่งระดับ',path:d.parent},...d.dirs.map(name=>({name,path:d.path.replace(/\/$/,'')+'/'+name}))];
+    for(const row of rows){const b=document.createElement('button');b.className='dir-choice';b.innerHTML=ic('folder',15);b.append(document.createTextNode(' '+row.name));b.onclick=()=>openBrowse(row.path);$('dirList').append(b);}$('ov').classList.add('on');
+  }catch(e){if(seq===browseRequest)toast('เปิดโฟลเดอร์ไม่สำเร็จ: '+e.message);}finally{if(seq===browseRequest)$('browseUseBtn').disabled=false;}
+}
+function closeBrowse(){browseRequest++; $('ov').classList.remove('on'); }
+function useFolder(){ currentRoot=browsePath; renderRoot(); closeBrowse();persistComposer(); } // ตั้ง root ของ session ปัจจุบัน (ไม่ global)
+
+// ---- Workspace and model preferences ----
+const isDesktop=!!window.desktop?.isDesktop;
+let workspaceMode=isDesktop?'local':'server', desktopRoot='', selectedModel='deepseek-flash', reasoningEffort='none', modelChoices=[], desktopAuthorized=new Set(), composerReady=Promise.resolve(), choosingFolder=false;
+function activeRoot(){return workspaceMode==='local'?desktopRoot:currentRoot;}
+function composerPreferences(){return {model:selectedModel,reasoningEffort,workspaceMode,root:activeRoot()};}
+async function initComposer(){
+  try{const cfg=await api('/api/models');modelChoices=cfg.models;selectedModel=cfg.defaults.model;reasoningEffort=cfg.defaults.reasoningEffort;let saved={};try{saved=JSON.parse(localStorage.getItem('dscomposer:'+me.id)||'{}');}catch{}
+    if(modelChoices.some(m=>m.id===saved.model))selectedModel=saved.model;
+    if(cfg.efforts.includes(saved.reasoningEffort))reasoningEffort=saved.reasoningEffort;
+    if(isDesktop){workspaceMode=saved.workspaceMode==='server'?'server':'local';desktopRoot=typeof saved.desktopRoot==='string'?saved.desktopRoot:'';}
+    else workspaceMode='server';
+    $('modelSelect').replaceChildren();for(const m of modelChoices){const o=document.createElement('option');o.value=m.id;o.textContent=m.name;$('modelSelect').append(o);}
+    renderComposer();
+  }catch(e){toast('โหลดตัวเลือกโมเดลไม่สำเร็จ: '+e.message);}
+}
+function renderComposer(){
+  $('workspaceMode').value=workspaceMode;$('workspaceLocal').disabled=!isDesktop;
+  const root=activeRoot();$('workspacePath').textContent=root||'เลือกโฟลเดอร์ทำงาน';$('workspacePathBtn').title=root||'เลือกโฟลเดอร์ทำงาน';
+  $('workspacePathBtn').disabled=choosingFolder||!!genController||(!isDesktop&&me?.role!=='admin');
+  $('workspaceHint').textContent=workspaceMode==='local'?'ไฟล์ในเครื่องนี้':'ไฟล์บนเซิร์ฟเวอร์';
+  $('modelSelect').value=selectedModel;$('effortSelect').value=reasoningEffort;
+  $('permissionSelect').value=$('allowShell').checked?'full':$('allowWrite').checked?'write':'read';
+  $('permissionSelect').disabled=!!genController||(workspaceMode==='server'&&me?.role!=='admin');
+  for(const id of ['workspaceMode','modelSelect','effortSelect'])$(id).disabled=!!genController;
+}
+async function persistComposer(){
+  localStorage.setItem('dscomposer:'+me.id,JSON.stringify({...composerPreferences(),desktopRoot:desktopRoot}));
+  if(currentId&&_sessions.find(s=>s.id===currentId)?.mine){try{await api('/api/sessions/'+currentId+'/meta',composerPreferences());}catch(e){toast('บันทึกตัวเลือกไม่สำเร็จ: '+e.message);}}
+}
+async function chooseWorkingFolder(){
+  if(genController){toast('หยุดงานปัจจุบันก่อนเปลี่ยนโฟลเดอร์');return;}
+  if(workspaceMode==='local'){
+    if(choosingFolder)return;choosingFolder=true;renderComposer();
+    try{const root=await window.desktop.pickFolder(desktopRoot||undefined);if(!root)return;desktopRoot=root;desktopAuthorized.add(root);renderRoot();await persistComposer();}catch(e){toast('เลือกโฟลเดอร์ไม่สำเร็จ: '+e.message);}finally{choosingFolder=false;renderComposer();}
+  }else if(me?.role==='admin')openBrowse(currentRoot||defaultRoot);
+}
+async function changeWorkspace(){
+  if(genController)return;workspaceMode=$('workspaceMode').value;
+  if(workspaceMode==='local'&&!isDesktop){workspaceMode='server';renderComposer();return;}
+  if(workspaceMode==='server'&&me?.role!=='admin'){$('allowWrite').checked=false;$('allowShell').checked=false;}
+  renderRoot();await persistComposer();if(workspaceMode==='local'&&!desktopRoot)await chooseWorkingFolder();
+}
+function changeModel(){if(genController)return;selectedModel=$('modelSelect').value;reasoningEffort=$('effortSelect').value;renderComposer();persistComposer();}
+function changePermission(){const mode=$('permissionSelect').value;$('allowWrite').checked=mode!=='read';$('allowShell').checked=mode==='full';renderComposer();}
+async function ensureDesktopFolder(){
+  const allowed=desktopRoot&&(window.desktop.hasFolder?await window.desktop.hasFolder(desktopRoot):desktopAuthorized.has(desktopRoot));
+  if(allowed)return true;
+  toast(desktopRoot?'เลือกโฟลเดอร์เพื่ออนุญาตการใช้งานในรอบนี้':'เลือกโฟลเดอร์ที่จะให้ผู้ช่วยทำงาน');await chooseWorkingFolder();
+  return !!desktopRoot&&(window.desktop.hasFolder?await window.desktop.hasFolder(desktopRoot):desktopAuthorized.has(desktopRoot));
+}
+function restoreComposer(rec){
+  if(modelChoices.some(m=>m.id===rec.model))selectedModel=rec.model;
+  else if(rec.model==='deepseek-chat'||rec.model==='deepseek-reasoner')selectedModel='deepseek-flash';
+  if(['none','low','high','max'].includes(rec.reasoningEffort))reasoningEffort=rec.reasoningEffort;
+  if(rec.workspaceMode==='local'&&isDesktop){workspaceMode='local';desktopRoot=rec.root||'';}
+  else{workspaceMode='server';currentRoot=rec.workspaceMode==='local'?defaultRoot:(rec.root||defaultRoot);}
+  if(workspaceMode==='server'&&me?.role!=='admin'){$('allowWrite').checked=false;$('allowShell').checked=false;}
+  renderRoot();
+}
 
 // ---- sessions / categories ----
 let _sessions=[], _categories=[], chatFilter='all', listLimit=60, categoryTarget=null, chatEpoch=0, sessionLoad=0, listLoad=0;
@@ -505,14 +574,14 @@ async function shareSession(id){
 function cancelForNavigation(){if(genController){stopGen();genController=null;setSending(false);}chatEpoch++;closeMenu();}
 async function loadSession(id){
   if(id===currentId)return;const seq=++sessionLoad;
-  try{const d=await api('/api/sessions/'+id);if(seq!==sessionLoad)return;cancelForNavigation();toggleSide(false);history=d.messages||[];thoughts=d.thoughts||{};currentId=id;currentRoot=d.root||defaultRoot;renderRoot();renderHistory();renderSessions();}catch(e){toast(e.message);}
+  try{await composerReady;const d=await api('/api/sessions/'+id);if(seq!==sessionLoad)return;cancelForNavigation();toggleSide(false);history=d.messages||[];thoughts=d.thoughts||{};currentId=id;restoreComposer(d);renderHistory();renderSessions();}catch(e){toast(e.message);}
 }
 async function delSession(id){if(!await confirmBox('การลบนี้ไม่สามารถย้อนกลับได้','ลบแชตนี้?'))return;try{await api('/api/sessions/'+id,undefined,'DELETE');if(id===currentId)newChat();await loadSessions();}catch(e){toast(e.message);}}
 function welcome(){const cards=[['search','ค้นคว้าให้กระจ่าง','สรุปเรื่องยากให้เข้าใจง่าย','ช่วยค้นคว้าและสรุปเรื่องที่ฉันสนใจ'],['terminal','เขียนโค้ดไปด้วยกัน','จากไอเดีย สู่สิ่งที่ใช้งานได้','ช่วยวางแผนและเขียนโค้ดสำหรับโปรเจกต์ของฉัน'],['edit','ต่อยอดทุกไอเดีย','เขียน วางแผน และเริ่มต้นใหม่','ช่วยระดมไอเดียและวางแผนงานให้หน่อย'],['file','จัดการงานเอกสาร','ให้รายละเอียดกลายเป็นคำตอบ','ช่วยสรุปและจัดระเบียบข้อมูลจากเอกสาร']];return '<div class="welcome"><div class="welcome-orbit"><span class="welcome-spark">✦</span></div><div class="eyebrow">A LITTLE SPARK FOR YOUR NEXT BIG THING</div><h2>วันนี้ เราจะสร้าง<span>อะไรดี?</span></h2><p>พื้นที่ให้คุณคิด ค้นหา และลงมือทำ<br>เริ่มจากคำถามเล็ก ๆ หรือไอเดียใหญ่ ๆ ได้เลย</p><div class="suggestion-grid">'+cards.map(([i,t,d,p])=>'<button class="suggestion" onclick="qsUse(this)" data-t="'+esc(p)+'"><span class="suggestion-icon">'+ic(i,19)+'</span><strong>'+t+'</strong><small>'+d+'</small><span class="arrow">↗</span></button>').join('')+'</div></div>';}
 function qsUse(b){$('inp').value=b.dataset.t;resizeComposer();$('inp').focus();}
 function syncChatTitle(){$('chatTitle').textContent=_sessions.find(s=>s.id===currentId)?.title||(chatFilter.startsWith('category:')?'แชตใหม่ · '+chatFilter.slice(9):'พื้นที่สำหรับทุกไอเดีย');}
-function newChat(){sessionLoad++;cancelForNavigation();toggleSide(false);history=[];thoughts={};currentId=null;currentRoot=defaultRoot;renderRoot();$('chat').innerHTML=welcome();renderSessions();$('inp').focus();}
-async function saveSession(){const epoch=chatEpoch,id=currentId;const messages=history.map(m=>({...m}));const title=(messages.find(m=>m.role==='user')||{}).content||'แชตใหม่';try{const d=await api('/api/sessions',{id,title,messages,thoughts,root:currentRoot,category:chatFilter.startsWith('category:')?chatFilter.slice(9):''});if(epoch===chatEpoch)currentId=d.id;await loadSessions();}catch(e){toast('บันทึกแชตไม่สำเร็จ: '+e.message);}}
+function newChat(){sessionLoad++;cancelForNavigation();toggleSide(false);history=[];thoughts={};currentId=null;renderRoot();$('chat').innerHTML=welcome();renderSessions();$('inp').focus();}
+async function saveSession(){const epoch=chatEpoch,id=currentId;const messages=history.map(m=>({...m}));const title=(messages.find(m=>m.role==='user')||{}).content||'แชตใหม่';try{const d=await api('/api/sessions',{id,title,messages,thoughts,...composerPreferences(),category:chatFilter.startsWith('category:')?chatFilter.slice(9):''});if(epoch===chatEpoch)currentId=d.id;await loadSessions();}catch(e){toast('บันทึกแชตไม่สำเร็จ: '+e.message);}}
 
 // ---- chat ----
 function modelHistory(){const starts=history.map((m,i)=>m.role==='user'?i:-1).filter(i=>i>=0);const start=starts[Math.max(0,starts.length-8)]||0;return [...history.slice(0,start).filter(m=>m.role==='system').slice(-1),...history.slice(start)];}
@@ -539,7 +608,7 @@ function showThoughts(id){ const list=thoughts[id]||[];
   }).join('') : '<div class="hint" style="padding:20px">ไม่มีขั้นตอน</div>';
   $('ovThink').classList.add('on'); }
 let genController=null;
-function setSending(on){ $('activityLabel').textContent=on?'กำลังทำงานให้คุณ · กดหยุดได้ทุกเมื่อ':'AI อาจให้ข้อมูลคลาดเคลื่อน โปรดตรวจสอบเรื่องสำคัญ'; const b=$('sendBtn'); b.textContent=on?'หยุด':'ส่ง'; b.onclick=on?stopGen:send; b.classList.toggle('stop',on); b.style.display=(voiceMode&&!on)?'none':''; }
+function setSending(on){queueMicrotask(renderComposer); $('activityLabel').textContent=on?'กำลังทำงานให้คุณ · กดหยุดได้ทุกเมื่อ':'AI อาจให้ข้อมูลคลาดเคลื่อน โปรดตรวจสอบเรื่องสำคัญ'; const b=$('sendBtn'); b.textContent=on?'หยุด':'ส่ง'; b.onclick=on?stopGen:send; b.classList.toggle('stop',on); b.style.display=(voiceMode&&!on)?'none':''; }
 function stopGen(){ if(genController) genController.abort(); if(window.desktop?.cancelCommand)window.desktop.cancelCommand().catch(()=>{}); if(recog){ recog.onresult=null; try{ recog.abort(); }catch{} } stopSpeak(); }
 function msgActions(text){
   const d=document.createElement('div'); d.className='msgact';
@@ -580,7 +649,7 @@ async function send(){
   const steps=[]; let result=null, streamEl=null, pendingDelta='', deltaTimer=null, streamNode=null;
   const flushDelta=()=>{deltaTimer=null;if(epoch!==chatEpoch||!pendingDelta)return;const follow=nearBottom();if(!streamEl){streamEl=add('bot','');streamNode=document.createTextNode('');streamEl.append(streamNode);$('chat').append(thinking);}streamNode.appendData(pendingDelta);pendingDelta='';if(follow)$('chat').scrollTop=$('chat').scrollHeight;};
   try{
-    const resp=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({messages:modelHistory(),allowWrite:$('allowWrite').checked,allowShell:$('allowShell').checked,root:currentRoot,agentId:currentAgent?currentAgent.id:undefined}),signal:AbortSignal.any([genController.signal,AbortSignal.timeout(125000)])});
+    const resp=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...composerPreferences(),messages:modelHistory(),allowWrite:$('allowWrite').checked,allowShell:$('allowShell').checked,root:currentRoot,agentId:currentAgent?currentAgent.id:undefined}),signal:AbortSignal.any([genController.signal,AbortSignal.timeout(125000)])});
     if(!resp.ok){ const err=await resp.json(); throw new Error(err.error||'ส่งข้อความไม่สำเร็จ'); }
     const reader=resp.body.getReader(), dec=new TextDecoder(); let buf='';
     for(;;){
@@ -599,7 +668,7 @@ async function send(){
     clearTimeout(deltaTimer);flushDelta();thinking.remove();
     if(result){
       if(result.used!=null&&me){ me.used=result.used; me.quota=result.quota; renderUser(); } // อัปเดต quota
-      history.push({role:'assistant',content:result.reply});
+      history.push({...result.assistantMessage,role:'assistant',content:result.reply});
       const clean=steps.filter(s=>!/^กำลังคิด\.\.\./.test(s)); const ti=history.length-1; if(clean.length) thoughts[ti]=clean; // เก็บเฉพาะขั้นตอนจริง (ตัดตัวนับรอบออก)
       const botEl=streamEl||add('bot',''); streamEl=null; botEl.innerHTML=fmt(result.reply); renderMermaid(botEl); // ใช้ฟองที่สตรีมไว้ แล้วแทนด้วยเวอร์ชัน format
       botEl.appendChild(msgActions(result.reply));
@@ -633,11 +702,12 @@ function setEvery(m){ $('sc_every').value=m; $('sc_at').value=''; }
 function openSched(){ $('ovSched').classList.add('on'); loadSchedList(); }
 function closeSched(){ $('ovSched').classList.remove('on'); }
 async function addSched(){
+  if(workspaceMode==='local'){$('sc_msg').textContent='งานตามเวลาทำงานบนเซิร์ฟเวอร์ กรุณาเลือกเซิร์ฟเวอร์ก่อน';return;}
   const prompt=$('sc_prompt').value.trim(); if(!prompt){ $('sc_msg').style.color='#ff8a8a'; $('sc_msg').textContent='ใส่คำสั่งก่อน'; return; }
   const at=$('sc_at').value? new Date($('sc_at').value).toISOString():null;
   const everyMin=$('sc_every').value||null;
   if(!at&&!everyMin){ $('sc_msg').style.color='#ff8a8a'; $('sc_msg').textContent='ตั้งเวลา หรือ ทำซ้ำ อย่างใดอย่างหนึ่ง'; return; }
-  await fetch('/api/schedules',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt,at,everyMin,allowWrite:$('sc_write').checked,allowShell:$('sc_shell').checked,root:currentRoot})});
+  await fetch('/api/schedules',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...composerPreferences(),prompt,at,everyMin,allowWrite:$('sc_write').checked,allowShell:$('sc_shell').checked,root:currentRoot})});
   $('sc_prompt').value='';$('sc_at').value='';$('sc_every').value=''; $('sc_msg').style.color='#7fd0a0'; $('sc_msg').textContent='เพิ่มแล้ว ✓'; loadSchedList();
 }
 async function loadSchedList(){
@@ -814,7 +884,7 @@ function renderSettings(){
     <div class="setrow"><div class="lbl">ขนาดตัวอักษรแชท</div><div class="setopts">${chips(SIZES,settings.fsMsg||'15px','fsMsg')}</div></div>
     <button class="btn" onclick="resetSettings()">↺ คืนค่าเริ่มต้น</button>`;
 }
-function enterApp(){ document.querySelector('.side').inert=false;document.querySelector('.main').inert=false;$('loginView').style.display='none'; renderUser(); loadRoot().catch(e=>toast('โหลดพื้นที่ทำงานไม่สำเร็จ')); loadSessions();if(!history.length)$('chat').innerHTML=welcome();
+function enterApp(){ document.querySelector('.side').inert=false;document.querySelector('.main').inert=false;$('loginView').style.display='none'; renderUser();composerReady=initComposer(); loadRoot().catch(e=>toast('โหลดพื้นที่ทำงานไม่สำเร็จ')); loadSessions();if(!history.length)$('chat').innerHTML=welcome();
   const admin = me.role==='admin';
   $('toolsToggle').hidden=!admin;document.body.classList.remove('tools-open');for(const id of ['warnBar','ctrlBar','folderBar']) $(id).style.display=admin?'':'none'; // เครื่องมือแก้ไฟล์/โฟลเดอร์ = admin เท่านั้น
   syncSidebarAccess();connectWS(); refreshTasks(); renderAgentChip();
@@ -1130,7 +1200,6 @@ if(window.speechSynthesis) speechSynthesis.onvoiceschanged=()=>{}; // โหล�
 // ================= Desktop app (companion): โหมดโค้ดในเครื่องผ่านสะพาน window.desktop =================
 // เว็บปกติไม่มี window.desktop → บล็อกนี้ข้ามทั้งหมด · desktop = ได้ฟีเจอร์เว็บครบ + แตะไฟล์ในเครื่องได้
 if(window.desktop && window.desktop.isDesktop){
-  let localMode=false, localRoot='';
   const LOCAL_TOOLS=[
     {type:'function',function:{name:'list_dir',description:'ลิสต์ไฟล์/โฟลเดอร์ในเครื่อง',parameters:{type:'object',properties:{path:{type:'string'}},required:['path']}}},
     {type:'function',function:{name:'read_file',description:'อ่านไฟล์ในเครื่อง',parameters:{type:'object',properties:{path:{type:'string'}},required:['path']}}},
@@ -1138,9 +1207,9 @@ if(window.desktop && window.desktop.isDesktop){
     {type:'function',function:{name:'run_command',description:'รันคำสั่ง shell ในโฟลเดอร์',parameters:{type:'object',properties:{command:{type:'string'}},required:['command']}}},
     {type:'function',function:{name:'notify',description:'ส่งข้อความ/ความคืบหน้าให้ user ทันที (บอกแผน+เวลาก่อนเริ่มงาน)',parameters:{type:'object',properties:{message:{type:'string'}},required:['message']}}},
   ];
-  const localSys=()=>({role:'system',content:`คุณคือ AI Agent (DeepSeek) — ตอบภาษาไทย 100% ห้ามภาษาอื่น (ยกเว้นโค้ด/ชื่อเฉพาะ). คุณเข้าถึงไฟล์ในเครื่องผู้ใช้ได้ (root=${localRoot}). ใช้ tool สำรวจก่อน อ่านก่อนแก้ แก้ให้น้อยที่สุด สรุปเป็นไทย. ก่อนเริ่มงานใหม่ให้เรียก notify แจ้งแผน+เวลาสั้นๆ 1 ครั้ง. ไฟล์/โค้ดยาวมาก (เช่น เกม HTML) ให้ write_file แบ่งหลายครั้ง: ครั้งแรก append=false ครั้งต่อไป append=true (~150 บรรทัด/ครั้ง).`});
+  const localSys=()=>({role:'system',content:`คุณคือ AI Agent (DeepSeek) — ตอบภาษาไทย 100% ห้ามภาษาอื่น (ยกเว้นโค้ด/ชื่อเฉพาะ). คุณเข้าถึงไฟล์ในเครื่องผู้ใช้ได้ (root=${desktopRoot}). ใช้ tool สำรวจก่อน อ่านก่อนแก้ แก้ให้น้อยที่สุด สรุปเป็นไทย. ก่อนเริ่มงานใหม่ให้เรียก notify แจ้งแผน+เวลาสั้นๆ 1 ครั้ง. ไฟล์/โค้ดยาวมาก (เช่น เกม HTML) ให้ write_file แบ่งหลายครั้ง: ครั้งแรก append=false ครั้งต่อไป append=true (~150 บรรทัด/ครั้ง).`});
   function localRunTool(name,a){
-    const R=localRoot;
+    const R=desktopRoot;
     if(name==='notify'){ add('bot',fmt(a.message||'')); $('chat').scrollTop=1e9; return 'แจ้ง user แล้ว'; }
     if(name==='list_dir') return window.desktop.listDir(R,a.path);
     if(name==='read_file') return window.desktop.readFile(R,a.path);
@@ -1150,19 +1219,22 @@ if(window.desktop && window.desktop.isDesktop){
   }
   async function localSend(){
     if(genController) return;
+    if(!await ensureDesktopFolder())return;
+    if(genController)return;
     const epoch=chatEpoch;
-    const typed=$('inp').value.trim(); if(!typed) return;
+    const typed=$('inp').value.trim();if(!typed&&!attached)return;
+    let sendText=typed,display=typed;if(attached){display=(typed?typed+'\n':'')+'📎 '+attached.name;sendText='[ไฟล์แนบ: '+attached.name+']\n'+attached.text+'\n\n'+(typed||'ช่วยสรุปไฟล์นี้');clearAttach();}
     if($('chat').querySelector('.welcome,.hint')) $('chat').innerHTML='';
-    $('inp').value=''; add('user',esc(typed));
-    if(!history.length || history[0].role!=='system') history.unshift(localSys());
-    history.push({role:'user',content:typed});
+    $('inp').value='';resizeComposer();add('user',esc(display));
+    history=history.filter(m=>m.role!=='system');history.unshift(localSys());
+    history.push({role:'user',content:sendText});
     genController=new AbortController(); setSending(true);
     const thinking=add('acts','⏳ เริ่มทำงาน...'); const steps=[];
     try{
       for(let i=0;i<12;i++){
         if(epoch!==chatEpoch||genController?.signal.aborted)return;
         steps.push('💭 คิด (รอบ '+(i+1)+')'); thinking.textContent=steps.slice(-8).join('\n'); $('chat').scrollTop=1e9;
-        const d=await fetch('/api/llm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({messages:modelHistory(),tools:LOCAL_TOOLS}),signal:genController.signal}).then(r=>r.json());
+        const d=await fetch('/api/llm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...composerPreferences(),messages:modelHistory(),tools:LOCAL_TOOLS}),signal:genController.signal}).then(r=>r.json());
         if(epoch!==chatEpoch)return;
         if(d.error) throw new Error(d.error);
         if(d.used!=null&&me){ me.used=d.used; me.quota=d.quota; renderUser(); }
@@ -1182,23 +1254,7 @@ if(window.desktop && window.desktop.isDesktop){
     finally{ if(epoch===chatEpoch){genController=null;setSending(false);} }
   }
   const _cloudSend=send; // เก็บ send เดิม (cloud streaming — ฟีเจอร์ครบ)
-  send=function(){ return (localMode && localRoot) ? localSend() : _cloudSend(); };
-  // UI: toggle "โค้ดในเครื่อง" ใน ctrlBar
-  const bar=$('ctrlBar');
-  if(bar){
-    const wrap=document.createElement('label');
-    wrap.style.cssText='color:#7fe0a5;display:inline-flex;align-items:center;gap:5px;cursor:pointer';
-    wrap.innerHTML='<input type="checkbox" id="localModeChk"> 💻 โค้ดในเครื่อง';
-    bar.appendChild(wrap);
-    $('localModeChk').addEventListener('change', async e=>{
-      if(e.target.checked){
-        let p=null; try{ p=await window.desktop.pickFolder(); }catch{}
-        if(!p){ e.target.checked=false; return; }
-        localRoot=p; localMode=true; currentRoot=p; if($('rootbox')) $('rootbox').textContent=p;
-        add('bot', fmt('💻 **โหมดโค้ดในเครื่อง** — โฟลเดอร์: `'+p+'`\nสั่ง AI อ่าน/แก้/รันไฟล์ในโฟลเดอร์นี้ได้เลย (แก้ไฟล์/รันคำสั่งต้องติ๊กอนุญาต) · ปิด checkbox เพื่อกลับโหมดคลาวด์'));
-      } else { localMode=false; add('bot','☁️ กลับสู่โหมดคลาวด์ (ฟีเจอร์เต็ม)'); }
-    });
-  }
+  send=function(){ return workspaceMode==='local' ? localSend() : _cloudSend(); };
   window.desktop.version().then(v=>{ if(v) document.title='AI Agent v'+v; }).catch(()=>{});
 }
 
@@ -1216,6 +1272,8 @@ async function openDownloads(){
   try{const d=await api('/api/downloads');$('releaseVersion').textContent=d.version?'เวอร์ชัน '+d.version:'ตัวติดตั้งพร้อมดาวน์โหลด';for(const [name,id] of [['AI-Agent-mac.dmg','macFileInfo'],['AI-Agent-win-setup.exe','winFileInfo']]){const f=d.files.find(f=>f.name===name);$(id).textContent=f?(f.size/1024/1024).toFixed(0)+' MB · เวอร์ชันล่าสุด':'กำลังเตรียมตัวติดตั้ง';}}catch{$('releaseVersion').textContent='ดาวน์โหลดตัวติดตั้งจากปุ่มด้านบน';}
 }
 Object.assign(ICO,{search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>'});
+for(const id of ['allowWrite','allowShell'])$(id).addEventListener('change',renderComposer);
+renderComposer();
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=ic(el.dataset.icon,15));
 document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='f'&&authToken){e.preventDefault();toggleSide(true);$('sessSearch').focus();}});
 </script>

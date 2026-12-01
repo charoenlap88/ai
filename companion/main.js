@@ -16,7 +16,7 @@ app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(
 function trusted(event) {
   if (!win || event.sender !== win.webContents || new URL(event.senderFrame.url).origin !== new URL(SERVER).origin) throw new Error('ไม่อนุญาตให้เรียกเครื่องมือจากหน้านี้');
 }
-for (const [channel, action] of Object.entries({ 'local-list': a => local.listDir(a.root, a.path), 'local-read': a => local.readFile(a.root, a.path), 'local-write': a => local.writeFile(a.root, a.path, a.content, a.append), 'local-run': a => local.runCommand(a.root, a.command), 'local-cancel': () => local.cancelCommand() })) {
+for (const [channel, action] of Object.entries({ 'local-authorized': a => local.hasFolder(a.root), 'local-list': a => local.listDir(a.root, a.path), 'local-read': a => local.readFile(a.root, a.path), 'local-write': a => local.writeFile(a.root, a.path, a.content, a.append), 'local-run': a => local.runCommand(a.root, a.command), 'local-cancel': () => local.cancelCommand() })) {
   ipcMain.handle(channel, (event, args = {}) => { trusted(event); return action(args); });
 }
 const TRAY_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAaklEQVR4nO3VTQoAIQiA0S7YSbr/ulZBBFH+paIfuEweTDNTautdc0oCEkA5PIsJ2IsFOPUFcEsU8JoIABorABsZwBUYIJUfgPojMHMJzbyGUARkp69P8Q2B2eXzd2wCsCIoO3wDOCYBCRhij9xuNH6MygAAAABJRU5ErkJggg==';
@@ -124,8 +124,8 @@ ipcMain.handle('tts-voices', () => { try { return tts.voices(); } catch { return
 app.whenReady().then(() => { createWindow(); createTray(); checkUpdates(); });
 app.on('window-all-closed', () => {}); // ไม่ quit — อยู่ใน system tray ต่อ
 app.on('activate', () => { if (win) { win.show(); win.focus(); } });
-ipcMain.handle('pick-folder', async (event) => {
+ipcMain.handle('pick-folder', async (event, options = {}) => {
   trusted(event);
-  const r = await dialog.showOpenDialog({ properties: ['openDirectory'] });
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'], ...(typeof options.defaultPath === 'string' && options.defaultPath.length < 4096 ? { defaultPath: options.defaultPath } : {}) });
   return r.canceled ? null : local.selectRoot(r.filePaths[0]);
 });

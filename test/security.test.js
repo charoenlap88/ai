@@ -71,6 +71,19 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
       const result = await ask('loop'); assert.match(result.text, /หยุดที่ 3 รอบ/);
       assert.equal(fs.readFileSync(log, 'utf8').split('\n').filter(x => x && JSON.parse(x).text === 'loop').length, 3);
     });
+    await t.test('model selection reaches both provider routes; thinking tool metadata is preserved', async () => {
+      const catalog=await (await req('/api/models',undefined,token)).json();assert.ok(catalog.models.some(m=>m.id==='deepseek-v4-pro'));
+      let r=await req('/api/llm',{model:'deepseek-v4-pro',reasoningEffort:'low',messages:[{role:'user',content:'selected-proxy'}]},token);assert.equal(r.status,200);await r.json();
+      r=await req('/api/chat',{model:'deepseek-flash',reasoningEffort:'high',messages:[{role:'user',content:'reasoning-tool'}]},token);const lines=(await r.text()).trim().split('\n').map(JSON.parse);assert.ok(lines.some(x=>x.type==='done'&&x.assistantMessage.reasoning_content));
+      const events=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);
+      const proxy=events.find(x=>x.text==='selected-proxy');assert.equal(proxy.model,'deepseek-v4-pro');assert.equal(proxy.effort,'low');assert.equal(proxy.thinking,'enabled');
+      assert.ok(events.some(x=>x.text==='reasoning-tool'&&x.hasReasoning));
+      const before=fs.readFileSync(log,'utf8');assert.equal((await req('/api/llm',{model:'unknown-provider',messages:[{role:'user',content:'invalid'}]},token)).status,400);assert.equal(fs.readFileSync(log,'utf8'),before);
+    });
+    await t.test('thinking that reaches output limit gives a useful final message on both routes',async()=>{
+      const r=await req('/api/llm',{model:'deepseek-flash',reasoningEffort:'high',messages:[{role:'user',content:'empty-limit'}]},token);assert.equal(r.status,200);assert.match((await r.json()).message.content,/ขีดจำกัด token/);
+      const result=await ask('empty-limit');assert.match(result.text,/ขีดจำกัด token/);
+    });
     await t.test('duplicate work rejected and disconnect aborts upstream', async () => {
       const controller = new AbortController(); const promise = req('/api/llm', { messages: [{ role: 'user', content: 'slow' }] }, token, controller.signal).catch(e => e);
       await waitFor(() => fs.readFileSync(log, 'utf8').includes('"text":"slow"'));
@@ -92,10 +105,11 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
       await req('/api/categories', { name: 'งาน' }, token);
       const saved = await (await req('/api/sessions', { title: 'ชื่อเดิม', category: 'งาน', messages: [{ role: 'user', content: 'hello' }] }, token)).json();
       assert.ok(saved.id);
-      await req('/api/sessions/' + saved.id + '/meta', { pinned: true, title: 'ชื่อที่ตั้งเอง' }, token);
+      await req('/api/sessions/' + saved.id + '/meta', { pinned: true, title: 'ชื่อที่ตั้งเอง', model:'deepseek-v4-pro',reasoningEffort:'high',workspaceMode:'local',root:'/chosen/project' }, token);
       await req('/api/sessions', { id: saved.id, title: 'ชื่อเดิม', messages: [{ role: 'user', content: 'hello again' }] }, token);
       const patch = await fetch(base + '/api/categories', { method: 'PATCH', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'งาน', newName: 'โปรเจกต์' }) }); assert.equal(patch.status, 200);
-      let rec = await (await req('/api/sessions/' + saved.id, undefined, token)).json(); assert.equal(rec.category, 'โปรเจกต์'); assert.equal(rec.title, 'ชื่อที่ตั้งเอง'); assert.equal(rec.pinned, true);
+      let rec = await (await req('/api/sessions/' + saved.id, undefined, token)).json(); assert.equal(rec.category, 'โปรเจกต์'); assert.equal(rec.title, 'ชื่อที่ตั้งเอง'); assert.equal(rec.pinned, true);assert.equal(rec.model,'deepseek-v4-pro');assert.equal(rec.reasoningEffort,'high');assert.equal(rec.workspaceMode,'local');assert.equal(rec.root,'/chosen/project');
+      assert.equal((await req('/api/sessions/'+saved.id+'/meta',{model:'deepseek-flash',workspaceMode:'bad'},token)).status,400);assert.equal((await (await req('/api/sessions/'+saved.id,undefined,token)).json()).model,'deepseek-v4-pro');
       const deleted = await fetch(base + '/api/categories', { method: 'DELETE', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'โปรเจกต์' }) }); assert.equal(deleted.status, 200);
       rec = await (await req('/api/sessions/' + saved.id, undefined, token)).json(); assert.equal(rec.category, ''); assert.equal(rec.pinned, true); assert.equal(rec.messages[0].content, 'hello again');
       assert.equal((await req('/api/sessions', { id: '../../escape' }, token)).status, 400);

@@ -52,6 +52,7 @@ function createLocalTools() {
     else { try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill('SIGTERM'); } }
     return true;
   }
-  return { selectRoot, listDir, readFile, writeFile, runCommand, cancelCommand };
+  async function hasFolder(root) { try { return roots.has(await fs.realpath(root)); } catch { return false; } }
+  return { selectRoot, hasFolder, listDir, readFile, writeFile, runCommand, cancelCommand };
 }
 module.exports = { createLocalTools };
