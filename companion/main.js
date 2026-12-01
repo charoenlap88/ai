@@ -19,10 +19,11 @@ function trusted(event) {
 for (const [channel, action] of Object.entries({ 'local-authorized': a => local.hasFolder(a.root), 'local-list': a => local.listDir(a.root, a.path), 'local-read': a => local.readFile(a.root, a.path), 'local-write': a => local.writeFile(a.root, a.path, a.content, a.append), 'local-run': a => local.runCommand(a.root, a.command), 'local-cancel': () => local.cancelCommand() })) {
   ipcMain.handle(channel, (event, args = {}) => { trusted(event); return action(args); });
 }
-const TRAY_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAaklEQVR4nO3VTQoAIQiA0S7YSbr/ulZBBFH+paIfuEweTDNTautdc0oCEkA5PIsJ2IsFOPUFcEsU8JoIABorABsZwBUYIJUfgPojMHMJzbyGUARkp69P8Q2B2eXzd2wCsCIoO3wDOCYBCRhij9xuNH6MygAAAABJRU5ErkJggg==';
 function createTray() {
-  tray = new Tray(nativeImage.createFromDataURL(TRAY_ICON));
-  tray.setToolTip('AI Agent');
+  const image = nativeImage.createFromPath(path.join(__dirname, 'assets', _isMac ? 'trayTemplate.png' : 'icon.png')).resize(_isMac ? { width: 32, height: 16 } : { width: 20, height: 20 });
+  if (_isMac) image.setTemplateImage(true);
+  tray = new Tray(image);
+  tray.setToolTip('LAPAI');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'เปิดโปรแกรม', click: () => { win.show(); win.focus(); } },
     { type: 'separator' },
@@ -74,7 +75,7 @@ ipcMain.handle('google-login', () => new Promise((resolve, reject) => {
 }));
 function createWindow() {
   win = new BrowserWindow({
-    width: 1280, height: 860, minWidth: 760, minHeight: 600, show: false, backgroundColor: '#11131b', autoHideMenuBar: true, title: 'AI Agent',
+    width: 1280, height: 860, minWidth: 760, minHeight: 600, show: false, backgroundColor: '#11131b', autoHideMenuBar: true, title: 'LAPAI', icon: path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.js') }, // Async IPC keeps the sandboxed renderer responsive.
   });
   win.once('ready-to-show', () => { win.show(); });
@@ -121,7 +122,7 @@ const tts = require('./tts.js');
 ipcMain.handle('tts-speak', (e, a) => { try { tts.speak(a && a.text, a && a.voice); return true; } catch { return false; } });
 ipcMain.handle('tts-stop', () => { try { tts.stop(); } catch {} return true; });
 ipcMain.handle('tts-voices', () => { try { return tts.voices(); } catch { return []; } });
-app.whenReady().then(() => { createWindow(); createTray(); checkUpdates(); });
+app.whenReady().then(() => { if(_isMac&&app.dock)app.dock.setIcon(nativeImage.createFromPath(path.join(__dirname,'assets','icon.png'))); createWindow(); createTray(); checkUpdates(); });
 app.on('window-all-closed', () => {}); // ไม่ quit — อยู่ใน system tray ต่อ
 app.on('activate', () => { if (win) { win.show(); win.focus(); } });
 ipcMain.handle('pick-folder', async (event, options = {}) => {

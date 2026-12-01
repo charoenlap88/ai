@@ -100,7 +100,7 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsS --retry 5 --retry-delay 2 --max-time 15 https://ai.charoenlap.com/ -o /tmp/ai-index.html
-          grep -q '<title>AI Agent</title>' /tmp/ai-index.html
+          grep -q '<title>LAPAI</title>' /tmp/ai-index.html
           for resource in .env users.json tokens.json server.js services/db.js schedules.json; do
             code=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "https://ai.charoenlap.com/$resource")
             test "$code" = 404 || { echo "Private resource not blocked: $resource ($code)"; exit 1; }

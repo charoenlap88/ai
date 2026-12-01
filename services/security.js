@@ -39,7 +39,7 @@ export function trimMessages(messages, tools, prefix = []) {
   if (size() > limits.contextBytes) throw Object.assign(new Error('บริบทยาวเกินงบ กรุณาเริ่มแชตใหม่หรือแบ่งไฟล์ให้สั้นลง'), { status: 413 });
   return [...systems, ...selected.flat()];
 }
-const assets = new Set(['index.html', 'app.css', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png']);
+const assets = new Set(['index.html', 'app.css', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'favicon.ico', 'lapai-icon.svg', 'lapai-wordmark.svg']);
 export function publicFile(root, pathname) {
   let name;
   try { name = decodeURIComponent(pathname === '/' ? '/index.html' : pathname).slice(1); } catch { return null; }

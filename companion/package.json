@@ -22,7 +22,8 @@
       "preload.js",
       "package.json",
       "tts.js",
-      "local-tools.js"
+      "local-tools.js",
+      "assets/**"
     ],
     "directories": {
       "output": "release"
@@ -48,11 +49,13 @@
           ]
         }
       ],
-      "artifactName": "AI-Agent-mac.${ext}"
+      "artifactName": "AI-Agent-mac.${ext}",
+      "icon": "assets/icon.icns"
     },
     "win": {
       "target": "nsis",
-      "artifactName": "AI-Agent-win-setup.${ext}"
+      "artifactName": "AI-Agent-win-setup.${ext}",
+      "icon": "assets/icon.ico"
     },
     "nsis": {
       "oneClick": true,

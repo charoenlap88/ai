@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "check": "node scripts/check.mjs",
-    "build": "rm -rf dist && mkdir -p dist && cp -r server.js index.html app.css package.json services manifest.json AGENT_RULES.md apple-touch-icon.png icon-192.png icon-512.png dist/ && zip -qr dist/companion.zip companion && echo built dist/",
+    "build": "rm -rf dist && mkdir -p dist && cp -r server.js index.html app.css package.json services manifest.json AGENT_RULES.md apple-touch-icon.png icon-192.png icon-512.png icon-maskable-512.png favicon.ico lapai-icon.svg lapai-wordmark.svg dist/ && zip -qr dist/companion.zip companion && echo built dist/",
     "test": "node --test test/*.test.js"
   },
   "engines": {

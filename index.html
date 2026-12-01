@@ -2,15 +2,16 @@
 <html lang="th">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>AI Agent</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234d6bff'/%3E%3Cpath d='M16 5.5l2.4 6.1 6.1 2.4-6.1 2.4L16 22.5l-2.4-6.1L7.5 14l6.1-2.4z' fill='%23fff'/%3E%3Ccircle cx='24.5' cy='8' r='2' fill='%23a9b8ff'/%3E%3C/svg%3E">
+<title>LAPAI</title>
+<link rel="icon" type="image/svg+xml" href="/lapai-icon.svg?v=lapai-1">
+<link rel="alternate icon" href="/favicon.ico?v=lapai-1">
 <link rel="manifest" href="/manifest.json">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=lapai-1">
 <meta name="theme-color" content="#12141d">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="AI Agent">
+<meta name="apple-mobile-web-app-title" content="LAPAI">
 <script src="https://accounts.google.com/gsi/client" async></script>
 
 <style>
@@ -170,7 +171,7 @@
 <body>
 <div id="backdrop" onclick="toggleSide(false)"></div>
 <aside class="side" inert>
-  <a class="brand" href="/" aria-label="AI Agent หน้าหลัก"><span class="brand-mark">✦</span><span>AI Agent<small>YOUR EVERYDAY COPILOT</small></span></a>
+  <a class="brand" href="/" aria-label="LAPAI หน้าหลัก"><span class="brand-mark"><img src="/lapai-icon.svg?v=lapai-1" alt=""></span><span class="brand-name"><img class="lapai-wordmark" src="/lapai-wordmark.svg?v=lapai-1" alt="LAPAI"><small>YOUR EVERYDAY COPILOT</small></span></a>
   <div class="side-actions"><button class="new-chat" onclick="newChat()"><span>＋</span> แชตใหม่ <kbd>⌘ K</kbd></button>
     <button class="nav-link" onclick="openSched()"><span data-icon="clock"></span> งานตามเวลา</button>
   </div>
@@ -213,7 +214,7 @@
     <button class="ib" id="attachBtn" onclick="$('fileInp').click()" title="แนบไฟล์ (รูป/pdf/word/txt)" style="display:flex;align-items:center;justify-content:center"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.05 12.2 20.3a5 5 0 0 1-7.1-7.1l9.2-9.2a3.3 3.3 0 0 1 4.7 4.7l-9.2 9.2a1.7 1.7 0 0 1-2.4-2.4l8.5-8.5"/></svg></button>
     <button class="ib" id="readBtn" aria-pressed="false" onclick="toggleRead()" title="อ่านคำตอบออกเสียง" style="display:flex;align-items:center;justify-content:center"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a9 9 0 0 1 0 14"/></svg></button>
     <button class="ib" id="modeBtn" aria-pressed="false" onclick="toggleVoice()" title="สลับโหมดเสียง/พิมพ์" style="display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/></svg></button>
-    <textarea id="inp" placeholder="ถามอะไร หรือเริ่มทำสิ่งใหม่ด้วยกัน..." aria-label="ข้อความถึง AI Agent"></textarea>
+    <textarea id="inp" placeholder="ถามอะไร หรือเริ่มทำสิ่งใหม่ด้วยกัน..." aria-label="ข้อความถึง LAPAI"></textarea>
     <div class="composer-options"><select id="permissionSelect" aria-label="สิทธิ์การทำงาน" onchange="changePermission()"><option value="read">อ่านอย่างเดียว</option><option value="write">แก้ไขไฟล์ได้</option><option value="full">แก้ไขและรันคำสั่ง</option></select><select id="modelSelect" aria-label="โมเดล AI" onchange="changeModel()"><option value="deepseek-flash">DeepSeek Flash</option><option value="deepseek-v4-pro">DeepSeek Pro</option></select><select id="effortSelect" title="โหมดคิดใช้โควตา token ร่วมกับคำตอบ" aria-label="ระดับการคิด" onchange="changeModel()"><option value="none">ตอบเร็ว</option><option value="low">คิดเล็กน้อย</option><option value="high">คิดละเอียด</option><option value="max">คิดสูงสุด</option></select></div>
     <button class="send" id="sendBtn" onclick="send()">ส่ง</button>
     <div id="voiceBar" style="display:none;flex:1;align-items:center;gap:14px">
@@ -308,7 +309,7 @@
 
 <div class="overlay" id="ovHelp" onclick="if(event.target===this)$('ovHelp').classList.remove('on')">
   <div class="modal" style="width:600px;max-height:84vh">
-    <h3 style="display:flex;align-items:center;gap:8px">❓ วิธีใช้งาน AI Agent</h3>
+    <h3 style="display:flex;align-items:center;gap:8px">❓ วิธีใช้งาน LAPAI</h3>
     <div class="mbody" style="font-size:13.5px;line-height:1.9">
       <b>💬 แชท</b> — พิมพ์สั่งงานภาษาไทยได้เลย · Enter ส่ง / Shift+Enter ขึ้นบรรทัด · พิมพ์ <b>/</b> เรียกคำสั่งลัด<br>
       <b>🎭 Agent</b> (บนหัว) — เลือกบทบาท AI สำเร็จรูป ใช้ซ้ำได้<br>
@@ -358,10 +359,10 @@
   </div>
 </div>
 
-<div id="loginView" role="dialog" aria-modal="true" aria-label="เข้าสู่ระบบ AI Agent">
-  <section class="login-story" aria-label="เกี่ยวกับ AI Agent"><a class="brand" href="/"><span class="brand-mark">✦</span><span>AI Agent<small>YOUR EVERYDAY COPILOT</small></span></a><div class="login-story-content"><div class="eyebrow">A LITTLE SPARK. LIMITLESS POSSIBILITIES.</div><h2>ไอเดียของคุณ<br>ไปได้<span>ไกลกว่าเดิม</span></h2><p>คู่คิดที่ช่วยค้นคว้า เขียนโค้ด และเปลี่ยนสิ่งที่คิด<br>ให้เป็นสิ่งที่ทำได้ ในพื้นที่เดียวที่เป็นของคุณ</p><div class="login-preview"><div class="preview-top"><span class="status-dot"></span> พื้นที่สำหรับไอเดียดี ๆ <span>✦</span></div><div class="preview-question">ช่วยทำไอเดียนี้ให้เป็นแผนหน่อย</div><div class="preview-answer"><span class="mini-spark">✦</span><div>มาเริ่มจากสิ่งที่สำคัญที่สุดกัน<div class="preview-line"></div><div class="preview-line short"></div><div class="preview-tags"><span>ค้นคว้า</span><span>วางแผน</span><span>ลงมือทำ ↗</span></div></div></div></div></div><div class="login-story-footer"><span>คิดได้กว้างขึ้น ทำได้มากขึ้น</span><span>✧</span></div></section>
+<div id="loginView" role="dialog" aria-modal="true" aria-label="เข้าสู่ระบบ LAPAI">
+  <section class="login-story" aria-label="เกี่ยวกับ LAPAI"><a class="brand" href="/"><span class="brand-mark"><img src="/lapai-icon.svg?v=lapai-1" alt=""></span><span class="brand-name"><img class="lapai-wordmark" src="/lapai-wordmark.svg?v=lapai-1" alt="LAPAI"><small>YOUR EVERYDAY COPILOT</small></span></a><div class="login-story-content"><div class="eyebrow">A LITTLE SPARK. LIMITLESS POSSIBILITIES.</div><h2>ไอเดียของคุณ<br>ไปได้<span>ไกลกว่าเดิม</span></h2><p>คู่คิดที่ช่วยค้นคว้า เขียนโค้ด และเปลี่ยนสิ่งที่คิด<br>ให้เป็นสิ่งที่ทำได้ ในพื้นที่เดียวที่เป็นของคุณ</p><div class="login-preview"><div class="preview-top"><span class="status-dot"></span> พื้นที่สำหรับไอเดียดี ๆ <span><img class="preview-wordmark" src="/lapai-wordmark.svg?v=lapai-1" alt="LAPAI"></span></div><div class="preview-question">ช่วยทำไอเดียนี้ให้เป็นแผนหน่อย</div><div class="preview-answer"><span class="mini-spark"><img src="/lapai-icon.svg?v=lapai-1" alt=""></span><div>มาเริ่มจากสิ่งที่สำคัญที่สุดกัน<div class="preview-line"></div><div class="preview-line short"></div><div class="preview-tags"><span>ค้นคว้า</span><span>วางแผน</span><span>ลงมือทำ ↗</span></div></div></div></div></div><div class="login-story-footer"><span>คิดได้กว้างขึ้น ทำได้มากขึ้น</span><span class="story-signature">LAPAI</span></div></section>
   <div class="login-panel"><div class="box">
-    <div class="login-symbol">✦</div><div class="eyebrow">WELCOME TO YOUR WORKSPACE</div><h2 class="login-title">กลับมาสร้างสิ่งดี ๆ กัน</h2><p class="login-description">เข้าสู่ระบบเพื่อสานต่อไอเดียของคุณ</p>
+    <div class="login-symbol"><img src="/lapai-icon.svg?v=lapai-1" alt="LAPAI"></div><div class="eyebrow">WELCOME TO YOUR WORKSPACE</div><h2 class="login-title">กลับมาสร้างสิ่งดี ๆ กัน</h2><p class="login-description">เข้าสู่ระบบเพื่อสานต่อไอเดียของคุณ</p>
     <div style="color:#8a90a6;font-size:12.5px;margin-bottom:16px" id="login_sub">เข้าสู่ระบบ</div>
     <label for="lg_email">อีเมล</label><input id="lg_email" type="email" placeholder="you@example.com" autocomplete="username" required>
     <label for="lg_pass">รหัสผ่าน</label><div style="position:relative;margin-bottom:8px">
@@ -380,7 +381,7 @@
       <div id="gbtn" style="display:flex;justify-content:center"></div>
     </div>
     <div class="login-footnote"><span class="status-dot"></span> พื้นที่ทำงานที่เก็บทุกบทสนทนาไว้ด้วยกัน</div>
-  </div><div class="login-bottom">AI Agent <button onclick="openDownloads()">ดาวน์โหลดแอป ↗</button></div></div>
+  </div><div class="login-bottom">LAPAI <button onclick="openDownloads()">ดาวน์โหลดแอป ↗</button></div></div>
 </div>
 
 <div class="overlay" id="ovDownloads" onclick="if(event.target===this)closeDownloads()"><div class="modal downloads-modal" role="dialog" aria-modal="true" aria-labelledby="downloadTitle"><div class="modal-heading"><div><div class="eyebrow">TAKE YOUR IDEAS WITH YOU</div><h2 id="downloadTitle">ผู้ช่วยของคุณ บนเดสก์ท็อป</h2><p>ทำงานกับไฟล์ในเครื่อง และกลับมาคุยต่อได้ทุกเวลา</p></div><button class="icon-btn" onclick="closeDownloads()" aria-label="ปิดหน้าดาวน์โหลด">✕</button></div><div class="download-cards"><a class="download-card" href="/downloads/AI-Agent-mac.dmg"><span class="platform-icon">⌘</span><strong>ดาวน์โหลดสำหรับ macOS</strong><span>Apple Silicon และ Intel</span><small id="macFileInfo">ไฟล์ .dmg</small><span class="download-arrow">↗</span></a><a class="download-card" href="/downloads/AI-Agent-win-setup.exe"><span class="platform-icon">⊞</span><strong>ดาวน์โหลดสำหรับ Windows</strong><span>ติดตั้งแล้วพร้อมใช้งาน</span><small id="winFileInfo">ไฟล์ .exe</small><span class="download-arrow">↗</span></a></div><div class="download-footer"><span id="releaseVersion">กำลังตรวจเวอร์ชันล่าสุด...</span><span>แชตเดียวกัน ทุกอุปกรณ์</span></div></div></div>
@@ -577,7 +578,7 @@ async function loadSession(id){
   try{await composerReady;const d=await api('/api/sessions/'+id);if(seq!==sessionLoad)return;cancelForNavigation();toggleSide(false);history=d.messages||[];thoughts=d.thoughts||{};currentId=id;restoreComposer(d);renderHistory();renderSessions();}catch(e){toast(e.message);}
 }
 async function delSession(id){if(!await confirmBox('การลบนี้ไม่สามารถย้อนกลับได้','ลบแชตนี้?'))return;try{await api('/api/sessions/'+id,undefined,'DELETE');if(id===currentId)newChat();await loadSessions();}catch(e){toast(e.message);}}
-function welcome(){const cards=[['search','ค้นคว้าให้กระจ่าง','สรุปเรื่องยากให้เข้าใจง่าย','ช่วยค้นคว้าและสรุปเรื่องที่ฉันสนใจ'],['terminal','เขียนโค้ดไปด้วยกัน','จากไอเดีย สู่สิ่งที่ใช้งานได้','ช่วยวางแผนและเขียนโค้ดสำหรับโปรเจกต์ของฉัน'],['edit','ต่อยอดทุกไอเดีย','เขียน วางแผน และเริ่มต้นใหม่','ช่วยระดมไอเดียและวางแผนงานให้หน่อย'],['file','จัดการงานเอกสาร','ให้รายละเอียดกลายเป็นคำตอบ','ช่วยสรุปและจัดระเบียบข้อมูลจากเอกสาร']];return '<div class="welcome"><div class="welcome-orbit"><span class="welcome-spark">✦</span></div><div class="eyebrow">A LITTLE SPARK FOR YOUR NEXT BIG THING</div><h2>วันนี้ เราจะสร้าง<span>อะไรดี?</span></h2><p>พื้นที่ให้คุณคิด ค้นหา และลงมือทำ<br>เริ่มจากคำถามเล็ก ๆ หรือไอเดียใหญ่ ๆ ได้เลย</p><div class="suggestion-grid">'+cards.map(([i,t,d,p])=>'<button class="suggestion" onclick="qsUse(this)" data-t="'+esc(p)+'"><span class="suggestion-icon">'+ic(i,19)+'</span><strong>'+t+'</strong><small>'+d+'</small><span class="arrow">↗</span></button>').join('')+'</div></div>';}
+function welcome(){const cards=[['search','ค้นคว้าให้กระจ่าง','สรุปเรื่องยากให้เข้าใจง่าย','ช่วยค้นคว้าและสรุปเรื่องที่ฉันสนใจ'],['terminal','เขียนโค้ดไปด้วยกัน','จากไอเดีย สู่สิ่งที่ใช้งานได้','ช่วยวางแผนและเขียนโค้ดสำหรับโปรเจกต์ของฉัน'],['edit','ต่อยอดทุกไอเดีย','เขียน วางแผน และเริ่มต้นใหม่','ช่วยระดมไอเดียและวางแผนงานให้หน่อย'],['file','จัดการงานเอกสาร','ให้รายละเอียดกลายเป็นคำตอบ','ช่วยสรุปและจัดระเบียบข้อมูลจากเอกสาร']];return '<div class="welcome"><div class="welcome-orbit"><span class="welcome-spark"><img src="/lapai-icon.svg?v=lapai-1" alt="LAPAI"></span></div><div class="eyebrow">A LITTLE SPARK FOR YOUR NEXT BIG THING</div><h2>วันนี้ เราจะสร้าง<span>อะไรดี?</span></h2><p>พื้นที่ให้คุณคิด ค้นหา และลงมือทำ<br>เริ่มจากคำถามเล็ก ๆ หรือไอเดียใหญ่ ๆ ได้เลย</p><div class="suggestion-grid">'+cards.map(([i,t,d,p])=>'<button class="suggestion" onclick="qsUse(this)" data-t="'+esc(p)+'"><span class="suggestion-icon">'+ic(i,19)+'</span><strong>'+t+'</strong><small>'+d+'</small><span class="arrow">↗</span></button>').join('')+'</div></div>';}
 function qsUse(b){$('inp').value=b.dataset.t;resizeComposer();$('inp').focus();}
 function syncChatTitle(){$('chatTitle').textContent=_sessions.find(s=>s.id===currentId)?.title||(chatFilter.startsWith('category:')?'แชตใหม่ · '+chatFilter.slice(9):'พื้นที่สำหรับทุกไอเดีย');}
 function newChat(){sessionLoad++;cancelForNavigation();toggleSide(false);history=[];thoughts={};currentId=null;renderRoot();$('chat').innerHTML=welcome();renderSessions();$('inp').focus();}
@@ -1207,7 +1208,7 @@ if(window.desktop && window.desktop.isDesktop){
     {type:'function',function:{name:'run_command',description:'รันคำสั่ง shell ในโฟลเดอร์',parameters:{type:'object',properties:{command:{type:'string'}},required:['command']}}},
     {type:'function',function:{name:'notify',description:'ส่งข้อความ/ความคืบหน้าให้ user ทันที (บอกแผน+เวลาก่อนเริ่มงาน)',parameters:{type:'object',properties:{message:{type:'string'}},required:['message']}}},
   ];
-  const localSys=()=>({role:'system',content:`คุณคือ AI Agent (DeepSeek) — ตอบภาษาไทย 100% ห้ามภาษาอื่น (ยกเว้นโค้ด/ชื่อเฉพาะ). คุณเข้าถึงไฟล์ในเครื่องผู้ใช้ได้ (root=${desktopRoot}). ใช้ tool สำรวจก่อน อ่านก่อนแก้ แก้ให้น้อยที่สุด สรุปเป็นไทย. ก่อนเริ่มงานใหม่ให้เรียก notify แจ้งแผน+เวลาสั้นๆ 1 ครั้ง. ไฟล์/โค้ดยาวมาก (เช่น เกม HTML) ให้ write_file แบ่งหลายครั้ง: ครั้งแรก append=false ครั้งต่อไป append=true (~150 บรรทัด/ครั้ง).`});
+  const localSys=()=>({role:'system',content:`คุณคือ LAPAI (DeepSeek) — ตอบภาษาไทย 100% ห้ามภาษาอื่น (ยกเว้นโค้ด/ชื่อเฉพาะ). คุณเข้าถึงไฟล์ในเครื่องผู้ใช้ได้ (root=${desktopRoot}). ใช้ tool สำรวจก่อน อ่านก่อนแก้ แก้ให้น้อยที่สุด สรุปเป็นไทย. ก่อนเริ่มงานใหม่ให้เรียก notify แจ้งแผน+เวลาสั้นๆ 1 ครั้ง. ไฟล์/โค้ดยาวมาก (เช่น เกม HTML) ให้ write_file แบ่งหลายครั้ง: ครั้งแรก append=false ครั้งต่อไป append=true (~150 บรรทัด/ครั้ง).`});
   function localRunTool(name,a){
     const R=desktopRoot;
     if(name==='notify'){ add('bot',fmt(a.message||'')); $('chat').scrollTop=1e9; return 'แจ้ง user แล้ว'; }
@@ -1255,7 +1256,7 @@ if(window.desktop && window.desktop.isDesktop){
   }
   const _cloudSend=send; // เก็บ send เดิม (cloud streaming — ฟีเจอร์ครบ)
   send=function(){ return workspaceMode==='local' ? localSend() : _cloudSend(); };
-  window.desktop.version().then(v=>{ if(v) document.title='AI Agent v'+v; }).catch(()=>{});
+  window.desktop.version().then(v=>{ if(v) document.title='LAPAI v'+v; }).catch(()=>{});
 }
 
 function toggleTools(){if(me?.role!=='admin')return;const open=document.body.classList.toggle('tools-open');$('toolsToggle').setAttribute('aria-expanded',String(open));}

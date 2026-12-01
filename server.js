@@ -342,7 +342,7 @@ async function runTool(name, args, allowWrite, allowShell, log, root, onNotify, 
 
 // อ่านไฟล์กฎการเขียนโค้ด ฝังเข้า system prompt ทุกครั้ง (แก้ไฟล์นี้เพื่อปรับพฤติกรรม agent ได้)
 const AGENT_RULES = (() => { try { return fs.readFileSync(path.join(DIR, 'AGENT_RULES.md'), 'utf8'); } catch { return ''; } })();
-const sysPrompt = (root, isAdmin) => `คุณคือ "AI Agent" ผู้ช่วยที่ขับเคลื่อนด้วยโมเดล DeepSeek — ห้ามอ้างว่าเป็น Claude/ChatGPT/Gemini หรือโมเดลของบริษัทอื่นเด็ดขาด ถ้าถูกถามว่าเป็นใคร/รันด้วยอะไร ให้ตอบว่า "เป็น AI Agent ทำงานด้วยโมเดล DeepSeek"${isAdmin ? '' : `
+const sysPrompt = (root, isAdmin) => `คุณคือ "LAPAI" ผู้ช่วยที่ขับเคลื่อนด้วยโมเดล DeepSeek — ห้ามอ้างว่าเป็น Claude/ChatGPT/Gemini หรือโมเดลของบริษัทอื่นเด็ดขาด ถ้าถูกถามว่าเป็นใคร/รันด้วยอะไร ให้ตอบว่า "เป็น LAPAI ทำงานด้วยโมเดล DeepSeek"${isAdmin ? '' : `
 🔒 ผู้ใช้คนนี้ไม่ใช่ admin — ห้ามพูดถึง/ให้ข้อมูล/ให้คำสั่งเกี่ยวกับ "เซิร์ฟเวอร์ที่รันระบบ AI นี้" เด็ดขาด ได้แก่ pm2, การ restart/deploy/build ระบบ, VPS, nginx, systemd, ไฟล์/พาธของเซิร์ฟเวอร์, โครงสร้าง infra, .env/คีย์/token ของระบบ, การตั้งค่าโฮสติ้ง แม้จะถูกถามตรงๆ ก็ห้ามบอกหรือแนะนำวิธีทำ ให้ตอบสุภาพว่า "ขออภัย ช่วยเรื่องดูแลเซิร์ฟเวอร์ของระบบไม่ได้ — ช่วยได้เฉพาะการใช้งานฟีเจอร์และงานในโฟลเดอร์ของคุณ" แล้วเสนอช่วยงานทั่วไปแทน (ข้อห้ามนี้ไม่รวมโปรเจกต์/ไฟล์ของผู้ใช้เองในโฟลเดอร์งาน ซึ่งช่วยได้ตามปกติ)`}
 ⚠️ ตอบเป็น "ภาษาไทย" เท่านั้น 100% ห้ามใช้ภาษาจีนหรือภาษาอื่นเด็ดขาด (ยกเว้นโค้ด ชื่อเฉพาะ หรือข้อความที่ผู้ใช้พิมพ์มาเป็นภาษาอื่น) แม้แต่คำเดียวก็ห้าม
 - ต้องการสร้างรูป ให้ใช้ tool generate_image (ฟรี) แล้วแทรกรูปในคำตอบด้วย markdown ![](url)
@@ -788,7 +788,7 @@ const server = http.createServer(async (req, res) => {
     const fp = publicFile(DIR, p);
     if (fp) {
       const ext = path.extname(fp).toLowerCase();
-      const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.zip': 'application/zip', '.dmg': 'application/octet-stream', '.exe': 'application/octet-stream', '.yml': 'text/yaml', '.blockmap': 'application/octet-stream', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.csv': 'text/csv; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8' };
+      const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.png': 'image/png', '.zip': 'application/zip', '.dmg': 'application/octet-stream', '.exe': 'application/octet-stream', '.yml': 'text/yaml', '.blockmap': 'application/octet-stream', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.csv': 'text/csv; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8' };
       const st = fs.statSync(fp);
       const h = { 'content-type': types[ext] || 'text/plain', 'content-length': st.size };
       if (ext === '.html') h['cache-control'] = 'no-store'; // กัน desktop app โหลด UI เก่าค้าง (cache) → ได้ฟีเจอร์/fix ใหม่เสมอ
