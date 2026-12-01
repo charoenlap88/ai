@@ -201,7 +201,7 @@
   <button id="scrollBtn" onclick="$('chat').scrollTo({top:1e9,behavior:'smooth'})" title="ลงล่างสุด"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></button>
   <div class="folderbar" id="folderBar">
     <span class="fb-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="fb-path" id="rootbox">...</span>
-    <button class="fb-btn" onclick="openBrowse()">เปลี่ยนโฟลเดอร์</button>
+    <button class="fb-btn" onclick="chooseWorkingFolder()">เปลี่ยนโฟลเดอร์</button>
   </div>
   <div id="attachBar" style="display:none;padding:7px 16px;background:#141722;border-top:1px solid #262a38;font-size:12.5px;color:#8ab4ff"></div>
   <div class="composer-note"><span id="activityLabel">AI อาจให้ข้อมูลคลาดเคลื่อน โปรดตรวจสอบเรื่องสำคัญ</span><span>Enter ส่ง · Shift + Enter ขึ้นบรรทัด</span></div>
@@ -469,7 +469,7 @@ async function initComposer(){
   }catch(e){toast('โหลดตัวเลือกโมเดลไม่สำเร็จ: '+e.message);}
 }
 function renderComposer(){
-  $('workspaceMode').value=workspaceMode;$('workspaceLocal').disabled=!isDesktop;
+  $('workspaceMode').value=workspaceMode;$('workspaceLocal').disabled=!isDesktop;$('workspaceLocal').textContent=isDesktop?'เครื่องนี้':'เครื่องนี้ (ใช้แอปเดสก์ท็อป)';
   const root=activeRoot();$('workspacePath').textContent=root||'เลือกโฟลเดอร์ทำงาน';$('workspacePathBtn').title=root||'เลือกโฟลเดอร์ทำงาน';
   $('workspacePathBtn').disabled=choosingFolder||!!genController||(!isDesktop&&me?.role!=='admin');
   $('workspaceHint').textContent=workspaceMode==='local'?'ไฟล์ในเครื่องนี้':'ไฟล์บนเซิร์ฟเวอร์';
