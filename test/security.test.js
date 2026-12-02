@@ -26,7 +26,7 @@ test('static allowlist blocks private files, encoded traversal and symlinks', ()
 test('context trims complete older turns and rejects an oversized latest turn', () => {
   const history = Array.from({ length: 12 }, (_, i) => [{ role: 'user', content: 'u' + i }, { role: 'assistant', content: 'a' + i }]).flat();
   const out = trimMessages(history); assert.equal(out[0].content, 'u4'); assert.equal(out.length, 16);
-  assert.throws(() => trimMessages([{ role: 'user', content: 'x'.repeat(100001) }]), /บริบทยาว/);
+  assert.throws(() => trimMessages([{ role: 'user', content: 'x'.repeat(100001) }]), /เกินขนาดบริบท/);
 });
 
 test('real HTTP routes: secret protection, token migration, usage, cancellation, budgets and ownership', async t => {
@@ -102,6 +102,23 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
       const proxy=events.find(x=>x.text==='selected-proxy');assert.equal(proxy.model,'deepseek-v4-pro');assert.equal(proxy.effort,'low');assert.equal(proxy.thinking,'enabled');
       assert.ok(events.some(x=>x.text==='reasoning-tool'&&x.hasReasoning));
       const before=fs.readFileSync(log,'utf8');assert.equal((await req('/api/llm',{model:'unknown-provider',messages:[{role:'user',content:'invalid'}]},token)).status,400);assert.equal(fs.readFileSync(log,'utf8'),before);
+    });
+    await t.test('project creation survives context compaction and writes complete files; companion histories also compact', async () => {
+      const r = await req('/api/chat', { root: dir, allowWrite: true, reasoningEffort: 'high', messages: [{ role: 'user', content: 'context-project' }] }, token);
+      const events = (await r.text()).trim().split('\n').map(JSON.parse);
+      assert.ok(events.some(e => e.type === 'step' && e.text.includes('ย่อบริบท')));
+      assert.ok(events.some(e => e.type === 'done' && e.reply === 'สร้างโปรเจกต์เสร็จแล้ว'));
+      assert.ok(!events.some(e => e.type === 'error'));
+      const content = '// generated project file\n' + ' '.repeat(19000) + '\nexport const ready = true;\n';
+      for (const file of ['generated-server.js', 'generated-client.js']) assert.equal(fs.readFileSync(path.join(dir, file), 'utf8'), content);
+      const messages = [{ role: 'user', content: 'context-proxy' }];
+      for (const id of ['first', 'second']) messages.push(
+        { role: 'assistant', content: null, reasoning_content: 'complete reasoning ' + id, tool_calls: [{ id, type: 'function', function: { name: 'write_file', arguments: JSON.stringify({ path: id + '.js', content: 'x'.repeat(25000) }) } }] },
+        { role: 'tool', tool_call_id: id, content: 'written ' + id + '.js' },
+      );
+      const proxy = await req('/api/llm', { messages, reasoningEffort: 'high' }, token); assert.equal(proxy.status, 200); assert.equal((await proxy.json()).contextCompacted, true);
+      const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse).filter(x => ['context-project','context-proxy'].includes(x.text));
+      assert.ok(calls.some(x => x.hasCheckpoint)); assert.ok(calls.every(x => x.contextBytes <= 40000));
     });
     await t.test('thinking that reaches output limit gives a useful final message on both routes',async()=>{
       const r=await req('/api/llm',{model:'deepseek-flash',reasoningEffort:'high',messages:[{role:'user',content:'empty-limit'}]},token);assert.equal(r.status,200);assert.match((await r.json()).message.content,/ขีดจำกัด token/);

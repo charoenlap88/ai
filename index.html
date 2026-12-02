@@ -1245,6 +1245,7 @@ if(window.desktop && window.desktop.isDesktop){
         const d=await fetch('/api/llm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...composerPreferences(),messages:modelHistory(),tools:LOCAL_TOOLS}),signal:genController.signal}).then(r=>r.json());
         if(epoch!==chatEpoch)return;
         if(d.error) throw new Error(d.error);
+        if(d.contextCompacted){steps.push('ย่อบริบทเครื่องมืออัตโนมัติ · ไฟล์เดิมอยู่ครบ');thinking.textContent=steps.slice(-8).join('\n');}
         if(d.used!=null&&me){ me.used=d.used; me.quota=d.quota; renderUser(); }
         const m=d.message; history.push(m);
         if(!m.tool_calls||!m.tool_calls.length){ thinking.remove(); const b=add('bot',fmt(m.content||'(จบ)')); b.appendChild(msgActions(m.content||'')); saveSession(); if(voiceMode||readAloud) speak(m.content||''); break; }

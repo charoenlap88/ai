@@ -48,8 +48,15 @@ requests use the same limits. Client disconnect aborts the upstream request;
 already generated tokens may still be billed by the provider.
 
 The context keeps at most eight complete recent user turns and limits tool
-results to 6000 characters. An oversized current turn is rejected rather than
-silently changing its request. Schedules must be at least five minutes apart and
+results to 6000 characters. If one task still exceeds the byte budget, completed
+assistant/tool exchanges are replaced together by a bounded runtime checkpoint
+containing tool names, paths and quoted result excerpts. This checkpoint is user
+context, never a system instruction. Original history, files, latest user prompt
+and pending tool calls remain untouched; retained exchanges keep full reasoning
+and matching tool IDs. Compaction uses no additional model calls. Oversized user
+input, pending calls or fixed system/tool definitions still fail with CONTEXT_LIMIT.
+The UI reports compaction for cloud and companion requests.
+Schedules must be at least five minutes apart and
 can only be run or deleted by their owner.
 
 ## Incident follow-up

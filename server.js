@@ -404,14 +404,14 @@ async function chat(messages, allowWrite, allowShell, onStep, root, onNotify, ex
   const msgs = [{ role: 'system', content: sysPrompt(root, isAdmin) }];
   if (agentInstr) msgs.push({ role: 'system', content: 'บทบาท/หน้าที่เฉพาะที่ผู้ใช้กำหนดให้คุณ (ยึดตามนี้เป็นหลัก):\n' + agentInstr });
   if (uid) { const _u = loadUsers().find(x => x.id === uid); const memText = ((_u && _u.memory) || []).map(m => '- ' + m.text).join('\n'); if (memText) msgs.push({ role: 'system', content: 'สิ่งที่คุณจำได้เกี่ยวกับผู้ใช้คนนี้ (ใช้ประกอบการตอบ ไม่ต้องพูดถึงถ้าไม่เกี่ยวข้อง):\n' + memText }); }
-  msgs.push(...trimMessages(messages, tools));
+  msgs.push(...messages);
   const MAX = limits.rounds; // ทำต่อเนื่องจนจบ (backstop กัน runaway)
   const seen = {}; // นับคำสั่งซ้ำ กันวนไม่จบ
   let totalTokens = 0; // นับ token รวมทุกรอบ (สำหรับ quota)
   for (let i = 0; i < MAX; i++) {
     onStep && onStep('กำลังคิด... (' + (i + 1) + ')');
     run.signal.throwIfAborted();
-    const round = await streamRound(trimMessages(msgs, tools), tools, onDelta, run);
+    const round = await streamRound(trimMessages(msgs, tools, [], () => onStep && onStep('ย่อบริบทเครื่องมือที่ทำไปแล้วอัตโนมัติ · ไฟล์และโค้ดเดิมยังอยู่ครบ')), tools, onDelta, run);
     const m = round.message; totalTokens += round.usage || 0;
     msgs.push(m);
     if (m.content && m.tool_calls && m.tool_calls.length) { onStep && onStep('💭 ' + m.content); onDelta && onDelta(null); } // เหตุผลกลางทาง → เก็บใน log + ล้าง stream (ไม่ใช่คำตอบสุดท้าย)
@@ -761,8 +761,9 @@ const server = http.createServer(async (req, res) => {
       const run = beginRun(me.id, 'companion', AbortSignal.any([controller.signal, AbortSignal.timeout(limits.timeoutMs)]));run.selection=selection;
       const disconnected = () => { if (!res.writableEnded) controller.abort(); }; res.on('close', disconnected);
       try {
-        const jr = await metered(run, { model: DEFAULT_MODEL.model, messages: trimMessages(b.messages, b.tools), tools: b.tools, tool_choice: b.tools ? 'auto' : undefined }, async (r, recordUsage) => { const j = await r.json(); recordUsage(j.usage?.total_tokens); if(j.choices?.[0]?.finish_reason==='length'&&!j.choices[0].message.content&&!j.choices[0].message.tool_calls?.length)j.choices[0].message.content='ถึงขีดจำกัด token ของคำตอบ กรุณาลดระดับการคิดหรือแบ่งคำถามให้สั้นลง';return j; });
-        return J(res, 200, { message: jr.choices[0].message, tokens: run.spent, used: me.used || 0, quota: me.quota });
+        let contextCompacted = false;
+        const jr = await metered(run, { model: DEFAULT_MODEL.model, messages: trimMessages(b.messages, b.tools, [], () => { contextCompacted = true; }), tools: b.tools, tool_choice: b.tools ? 'auto' : undefined }, async (r, recordUsage) => { const j = await r.json(); recordUsage(j.usage?.total_tokens); if(j.choices?.[0]?.finish_reason==='length'&&!j.choices[0].message.content&&!j.choices[0].message.tool_calls?.length)j.choices[0].message.content='ถึงขีดจำกัด token ของคำตอบ กรุณาลดระดับการคิดหรือแบ่งคำถามให้สั้นลง';return j; });
+        return J(res, 200, { message: jr.choices[0].message, tokens: run.spent, used: me.used || 0, quota: me.quota, contextCompacted });
       } finally { activeRuns.delete(me.id); res.off('close', disconnected); }
 
     }
