@@ -22,6 +22,7 @@ import * as confluence from './services/confluence.js';
 import * as google from './services/google.js';
 import { MODEL_CHOICES, EFFORT_CHOICES, modelSelection, modelPayload } from './services/models.js';
 import { limits, configureLimits, trimMessages, publicFile, validMessages } from './services/security.js';
+import { writePromptLog } from './services/prompt-log.js';
 const EXTS = { jira, github, confluence, trello, telegram, line, discord, slack, notion, google }; // registry extensions
 const pexec = promisify(exec);
 // ponytail: โหลด .env เอง (node<20.6 ไม่มี process.loadEnvFile) — cwd ก่อน แล้ว fallback ที่โฟลเดอร์ไฟล์
@@ -97,6 +98,10 @@ async function metered(run, payload, consume) {
   const output = Math.min(limits.outputTokens, remaining(run) - input);
   if (output < 128) throw Object.assign(new Error('ถึงงบ token ของงาน/โควตารายวันแล้ว กรุณาเริ่มแชตใหม่หรือลองวันถัดไป'), { status: 403 });
   payload.max_tokens = output;
+  const audit = { requestId: run.id, callId: crypto.randomUUID(), userId: run.uid, source: run.source, model: payload.model, reasoningEffort: run.selection?.reasoningEffort || DEFAULT_MODEL.reasoningEffort, round: run.round = (run.round || 0) + 1 };
+  // Do not spend on a provider call unless its prompt has been recorded first.
+  try { await writePromptLog({ event: 'request', ...audit, prompt: payload.messages.findLast(m => m.role === 'user')?.content || '', inputBytes: input, maxOutputTokens: output }, KEY); }
+  catch { throw new Error('บันทึก prompt log ไม่สำเร็จ จึงหยุดก่อนเรียก DeepSeek'); }
   const reserved = input + output;
   addUsage(run.uid, reserved); run.spent += reserved;
   let usage = null, status = null;
@@ -112,6 +117,8 @@ async function metered(run, payload, consume) {
     const charged = usage ?? reserved;
     addUsage(run.uid, charged - reserved); run.spent += charged - reserved;
     console.log(JSON.stringify({ event: 'llm_usage', at: new Date().toISOString(), requestId: run.id, userId: run.uid, source: run.source, model: payload.model, reasoningEffort: payload.reasoning_effort, tokens: charged, estimated: usage === null, status }));
+    try { await writePromptLog({ event: 'result', ...audit, tokens: charged, estimated: usage === null, status, aborted: run.signal.aborted }, KEY); }
+    catch { console.error('Prompt result log write failed; request entry retained'); }
   }
 }
 const attempts = new Map();

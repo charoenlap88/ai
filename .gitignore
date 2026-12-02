@@ -7,6 +7,7 @@ sessions/
 .ds-backups/
 uploads/
 server.log
+logs/
 
 # ---- node / build ----
 node_modules/

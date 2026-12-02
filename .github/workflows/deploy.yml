@@ -69,7 +69,7 @@ jobs:
             --exclude='.env' --exclude='users.json' --exclude='tokens.json' \
             --exclude='schedules.json' --exclude='sessions' --exclude='.ds-backups' \
             --exclude='uploads' --exclude='downloads' --exclude='workspaces' \
-            --exclude='userfiles' --exclude='backups' \
+            --exclude='userfiles' --exclude='backups' --exclude='logs' \
             -e "ssh -i ~/.ssh/id_ed25519 -p ${SSH_PORT:-22} -o StrictHostKeyChecking=accept-new" \
             dist/ "$SSH_USER@$SSH_HOST:/home/$SSH_USER/ai/"
       - name: Restart existing app and check locally

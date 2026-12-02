@@ -49,7 +49,7 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
     const login = async () => { const r = await req('/api/auth/login', { email: 'admin@test.local', password: env.ADMIN_PASSWORD }); assert.equal(r.status, 200); token = (await r.json()).token; };
     await login();
     await t.test('anonymous secrets and source denied; registration closed', async () => {
-      for (const route of ['/.env', '/users.json', '/tokens.json', '/server.js', '/services/google.js', '/schedules.json', '/.git/config']) assert.equal((await req(route)).status, 404, route);
+      for (const route of ['/.env', '/users.json', '/tokens.json', '/server.js', '/services/google.js', '/schedules.json', '/.git/config', '/logs/deepseek-' + new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' }) + '.txt']) assert.equal((await req(route)).status, 404, route);
       assert.equal((await req('/api/llm', { messages: [] })).status, 401);
       assert.equal((await req('/api/auth/register', { email: 'any@test.local', password: 'long-test-password' })).status, 403);
     });
@@ -70,6 +70,27 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
     await t.test('round cap prevents runaway tool calls', async () => {
       const result = await ask('loop'); assert.match(result.text, /หยุดที่ 3 รอบ/);
       assert.equal(fs.readFileSync(log, 'utf8').split('\n').filter(x => x && JSON.parse(x).text === 'loop').length, 3);
+    });
+    await t.test('private text audit records prompts and correlates every provider call with its result', async () => {
+      const folder = path.join(dir, 'logs');
+      const file = path.join(folder, fs.readdirSync(folder).find(n => n.endsWith('.txt')));
+      const raw = fs.readFileSync(file, 'utf8'), rows = raw.trim().split('\n').map(JSON.parse);
+      const calls = rows.filter(x => x.event === 'request');
+      assert.equal(calls.length, fs.readFileSync(log, 'utf8').trim().split('\n').length);
+      assert.ok(calls.some(x => x.prompt === 'hello' && x.source === 'chat'));
+      assert.ok(calls.some(x => x.prompt === 'hi' && x.source === 'companion'));
+      for (const call of calls) assert.ok(rows.some(x => x.event === 'result' && x.callId === call.callId && x.requestId === call.requestId));
+      assert.ok(rows.some(x => x.status === 503 && x.tokens === 0));
+      assert.equal(fs.statSync(folder).mode & 0o777, 0o700); assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+      assert.ok(!raw.includes(env.ADMIN_PASSWORD)); assert.ok(!raw.includes(token));
+      assert.equal((await req('/logs/' + path.basename(file))).status, 404);
+      const before = fs.readFileSync(log, 'utf8'), archived = folder + '-saved';
+      fs.renameSync(folder, archived); fs.writeFileSync(folder, 'not a directory');
+      try {
+        const r = await req('/api/llm', { messages: [{ role: 'user', content: 'audit-unavailable' }] }, token);
+        assert.notEqual(r.status, 200); assert.match((await r.json()).error, /prompt log/);
+        assert.equal(fs.readFileSync(log, 'utf8'), before);
+      } finally { fs.unlinkSync(folder); fs.renameSync(archived, folder); }
     });
     await t.test('model selection reaches both provider routes; thinking tool metadata is preserved', async () => {
       const catalog=await (await req('/api/models',undefined,token)).json();assert.ok(catalog.models.some(m=>m.id==='deepseek-v4-pro'));

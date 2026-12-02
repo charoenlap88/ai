@@ -55,6 +55,16 @@ old application sessions, but cannot revoke credentials at external providers.
 
 ## Verification
 
+Provider requests are recorded before sending in `logs/deepseek-YYYY-MM-DD.txt`
+(daily files use Asia/Bangkok). Each JSON text line records either the latest user
+prompt and request metadata, or the corresponding result/token count. Call IDs
+join request/result entries; source distinguishes chat, companion and schedules.
+An estimated token count is not a final provider bill. API keys and bearer tokens
+are redacted. Files have mode 0600 in a 0700 directory, are never publicly served,
+are ignored by Git and are preserved across deployments. If the initial log write
+fails, the provider is not called. These files contain private prompt text and
+start recording with this release; they cannot recover historical provider calls.
+
 Run `npm run check` and `npm test`. Tests use isolated temporary data and a mock
 provider; they do not call the paid DeepSeek API. Deployment also verifies the
 public homepage and checks that private resources return HTTP 404.
