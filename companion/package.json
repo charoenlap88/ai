@@ -23,6 +23,7 @@
       "package.json",
       "tts.js",
       "local-tools.js",
+      "updates.js",
       "assets/**"
     ],
     "directories": {

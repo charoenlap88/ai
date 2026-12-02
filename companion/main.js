@@ -75,7 +75,7 @@ ipcMain.handle('google-login', () => new Promise((resolve, reject) => {
 }));
 function createWindow() {
   win = new BrowserWindow({
-    width: 1280, height: 860, minWidth: 760, minHeight: 600, show: false, backgroundColor: '#11131b', autoHideMenuBar: true, title: 'LAPAI', icon: path.join(__dirname, 'assets', 'icon.png'),
+    width: 1280, height: 860, minWidth: 760, minHeight: 600, show: false, backgroundColor: '#191919', autoHideMenuBar: true, title: 'LAPAI', icon: path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.js') }, // Async IPC keeps the sandboxed renderer responsive.
   });
   win.once('ready-to-show', () => { win.show(); });
@@ -87,35 +87,25 @@ function createWindow() {
   win.on('unresponsive', () => { local.cancelCommand(); });
   win.on('close', e => { if (!quitting) { e.preventDefault(); win.hide(); } }); // ปิดหน้าต่าง = ยุบลง system tray
 }
-let manualCheck = false;
-// ตั้ง event ครั้งเดียว + เช็คอัปเดตจาก https://ai.charoenlap.com/downloads/ (โหลด+ติดตั้งเอง)
+let updates;
+// Check while the app remains open; downloading/installing always requires a click.
 function checkUpdates() {
   try {
     const { autoUpdater } = require('electron-updater');
-    const isMac = process.platform === 'darwin';
-    const DMG = SERVER.replace(/\/$/, '') + '/downloads/AI-Agent-mac.dmg';
-    if (isMac) autoUpdater.autoDownload = false; // Mac unsigned → quitAndInstall เงียบ ติดตั้งไม่ได้ ให้โหลด dmg เอง
-    autoUpdater.on('update-available', info => {
-      if (isMac) { // Mac: เด้งให้โหลด dmg มาลากทับเอง (ไม่ auto-download)
-        manualCheck = false;
-        dialog.showMessageBox({ type: 'info', buttons: ['โหลดตัวติดตั้ง', 'ทีหลัง'], defaultId: 0, title: 'มีเวอร์ชันใหม่',
-          message: 'มีเวอร์ชันใหม่ (v' + (info && info.version || '') + ')\nMac ต้องติดตั้งเอง — กด "โหลดตัวติดตั้ง" แล้วลาก AI Agent ทับตัวเก่าใน Applications' })
-          .then(r => { if (r.response === 0) shell.openExternal(DMG); });
-      } else if (manualCheck) dialog.showMessageBox({ type: 'info', message: 'พบเวอร์ชันใหม่ กำลังดาวน์โหลด...' });
+    updates = require('./updates.js').createUpdates({
+      updater: autoUpdater, version: app.getVersion(), isMac: _isMac,
+      notify: state => { if (win && !win.isDestroyed()) win.webContents.send('update-state', state); },
+      openInstaller: () => shell.openExternal(SERVER.replace(/\/$/, '') + '/downloads/AI-Agent-mac.dmg'),
+      install: () => { quitting = true; local.cancelCommand(); autoUpdater.quitAndInstall(false, true); },
     });
-    autoUpdater.on('update-not-available', () => { if (manualCheck) { manualCheck = false; dialog.showMessageBox({ type: 'info', message: 'เป็นเวอร์ชันล่าสุดแล้ว (v' + app.getVersion() + ')' }); } });
-    autoUpdater.on('error', e => { if (manualCheck) { manualCheck = false; dialog.showMessageBox({ type: 'error', message: 'ตรวจอัปเดตไม่สำเร็จ: ' + (e && e.message || e) }); } });
-    autoUpdater.on('update-downloaded', () => { // Windows เท่านั้น (Mac ไม่ auto-download)
-      manualCheck = false;
-      dialog.showMessageBox({ type: 'info', buttons: ['รีสตาร์ทเลย', 'ทีหลัง'], defaultId: 0,
-        title: 'มีเวอร์ชันใหม่', message: 'ดาวน์โหลดอัปเดตเสร็จแล้ว — รีสตาร์ทเพื่อใช้เวอร์ชันใหม่' })
-        .then(r => { if (r.response === 0) autoUpdater.quitAndInstall(); });
-    });
-    if (isMac) autoUpdater.checkForUpdates(); else autoUpdater.checkForUpdatesAndNotify();
+    updates.check();
+    setInterval(() => updates.check(), 15 * 60000).unref();
+    win.on('focus', () => updates.check());
   } catch (e) { /* dev mode / ไม่มี feed → ข้าม */ }
 }
-// กดปุ่ม ⟳ อัปเดต ในแอป → ตรวจ + เด้งผลให้เห็น
-ipcMain.handle('check-update', () => { try { manualCheck = true; require('electron-updater').autoUpdater.checkForUpdates(); return true; } catch { return false; } });
+ipcMain.handle('check-update', event => { trusted(event); return updates ? updates.check(true) : null; });
+ipcMain.handle('get-update-state', event => { trusted(event); return updates ? updates.state() : null; });
+ipcMain.handle('update-action', event => { trusted(event); return updates ? updates.act() : null; });
 ipcMain.handle('app-version', () => app.getVersion());
 // ---- TTS อ่านออกเสียงด้วยเสียงเนทีฟ OS ----
 const tts = require('./tts.js');
