@@ -85,11 +85,13 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
       assert.ok(!raw.includes(env.ADMIN_PASSWORD)); assert.ok(!raw.includes(token));
       assert.equal((await req('/logs/' + path.basename(file))).status, 404);
       const before = fs.readFileSync(log, 'utf8'), archived = folder + '-saved';
+      const usedBefore = (await (await req('/api/auth/me', undefined, token)).json()).used;
       fs.renameSync(folder, archived); fs.writeFileSync(folder, 'not a directory');
       try {
         const r = await req('/api/llm', { messages: [{ role: 'user', content: 'audit-unavailable' }] }, token);
         assert.notEqual(r.status, 200); assert.match((await r.json()).error, /prompt log/);
         assert.equal(fs.readFileSync(log, 'utf8'), before);
+        assert.equal((await (await req('/api/auth/me', undefined, token)).json()).used, usedBefore);
       } finally { fs.unlinkSync(folder); fs.renameSync(archived, folder); }
     });
     await t.test('model selection reaches both provider routes; thinking tool metadata is preserved', async () => {
@@ -160,17 +162,33 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
       const u = JSON.parse(fs.readFileSync(path.join(dir, 'users.json'))).find(x => x.id === uid); assert.equal(u.used, u.dailyUsage.tokens); assert.ok(u.used > 700);
       assert.match(output, /"event":"llm_usage"/); assert.ok(!output.includes(env.ADMIN_PASSWORD)); assert.ok(!output.includes(token));
     });
-    await t.test('daily and global caps survive process restart', async () => {
-      await fetch(base + '/api/users/' + uid, { method: 'PUT', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ quota: 0 }) });
+    await t.test('unlimited accounts bypass personal caps after restart; limited and global caps still block both routes', async () => {
       child.kill('SIGTERM'); await once(child, 'exit');
-      const used = JSON.parse(fs.readFileSync(path.join(dir, 'users.json')))[0].dailyUsage.tokens;
-      for (const overrides of [{ DAILY_TOKEN_LIMIT: String(used) }, { GLOBAL_DAILY_TOKEN_LIMIT: String(used) }]) {
+      for (const scenario of [
+        { quota: 0, overrides: { DAILY_TOKEN_LIMIT: '1', MAX_REQUEST_TOKENS: '1024' }, status: 200 },
+        { quota: 1000000, cap: 'DAILY_TOKEN_LIMIT', code: 'DAILY_TOKEN_LIMIT', status: 403 },
+        { quota: 1000000, overrides: { MAX_REQUEST_TOKENS: '1024' }, code: 'REQUEST_TOKEN_LIMIT', status: 403 },
+        { quota: 0, cap: 'GLOBAL_DAILY_TOKEN_LIMIT', code: 'GLOBAL_DAILY_TOKEN_LIMIT', status: 403 },
+      ]) {
+        const users = JSON.parse(fs.readFileSync(path.join(dir, 'users.json'))); users[0].quota = scenario.quota;
+        fs.writeFileSync(path.join(dir, 'users.json'), JSON.stringify(users));
+        const overrides = scenario.overrides || { [scenario.cap]: String(users[0].dailyUsage.tokens) };
         const next = spawn(process.execPath, ['--import', path.join(root, 'test/mock-provider.js'), 'server.js'], { cwd: dir, env: { ...env, ...overrides }, stdio: 'ignore' });
         try {
           await waitFor(async () => { try { return (await req('/')).status === 200; } catch { return false; } });
           await login(); assert.ok((await (await req('/api/categories', undefined, token)).json()).includes('ว่าง')); const before = fs.readFileSync(log, 'utf8');
-          const r = await req('/api/llm', { messages: [{ role: 'user', content: 'daily-cap' }] }, token); assert.equal(r.status, 403);
-          assert.equal(fs.readFileSync(log, 'utf8'), before);
+          const me = await (await req('/api/auth/me', undefined, token)).json(); assert.equal(me.dailyLimit, scenario.quota === 0 ? 0 : Number(overrides.DAILY_TOKEN_LIMIT || env.DAILY_TOKEN_LIMIT));
+          assert.equal(me.requestLimit, scenario.quota === 0 ? 0 : Number(overrides.MAX_REQUEST_TOKENS || env.MAX_REQUEST_TOKENS));
+          const r = await req('/api/llm', { messages: [{ role: 'user', content: 'budget-check '.repeat(250) }] }, token); assert.equal(r.status, scenario.status);
+          const body = await r.json();
+          if (scenario.status === 403) {
+            assert.equal(body.code, scenario.code); assert.equal(fs.readFileSync(log, 'utf8'), before);
+            if (scenario.code === 'GLOBAL_DAILY_TOKEN_LIMIT') {
+              const stream = await ask('global-cap-stream');
+              const error = stream.text.trim().split('\n').map(JSON.parse).find(x => x.type === 'error');
+              assert.equal(error.code, scenario.code); assert.equal(fs.readFileSync(log, 'utf8'), before);
+            }
+          } else assert.notEqual(fs.readFileSync(log, 'utf8'), before);
         } finally { next.kill('SIGTERM'); if (next.exitCode === null) await once(next, 'exit'); }
       }
     });

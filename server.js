@@ -21,7 +21,7 @@ import * as notion from './services/notion.js';
 import * as confluence from './services/confluence.js';
 import * as google from './services/google.js';
 import { MODEL_CHOICES, EFFORT_CHOICES, modelSelection, modelPayload } from './services/models.js';
-import { limits, configureLimits, trimMessages, publicFile, validMessages } from './services/security.js';
+import { limits, configureLimits, trimMessages, publicFile, validMessages, accountLimits, tokenBudget } from './services/security.js';
 import { writePromptLog } from './services/prompt-log.js';
 const EXTS = { jira, github, confluence, trello, telegram, line, discord, slack, notion, google }; // registry extensions
 const pexec = promisify(exec);
@@ -57,7 +57,7 @@ const loadUsers = () => db.getUsers();
 const saveUsers = a => db.saveUsers(a);
 const loadTokens = () => db.getTokens();
 const saveTokens = t => db.saveTokens(t);
-const pub = u => u && ({ id: u.id, email: u.email, role: u.role, status: u.status, quota: u.quota, used: u.used, seeAll: !!u.seeAll, categories: u.categories || [], dailyUsage: u.dailyUsage, dailyLimit: limits.dailyTokens });
+const pub = u => u && ({ id: u.id, email: u.email, role: u.role, status: u.status, quota: u.quota, used: u.used, seeAll: !!u.seeAll, categories: u.categories || [], dailyUsage: u.dailyUsage, ...accountLimits(u) });
 function hashPw(pw) { const s = crypto.randomBytes(16); return s.toString('hex') + ':' + crypto.scryptSync(pw, s, 64).toString('hex'); }
 function verifyPw(pw, stored) { const [s, h] = String(stored).split(':'); if (!s || !h) return false; const a = crypto.scryptSync(pw, Buffer.from(s, 'hex'), 64), b = Buffer.from(h, 'hex'); return a.length === b.length && crypto.timingSafeEqual(a, b); }
 // Legacy tokens were publicly exposed. Only newly issued, expiring v2 sessions are accepted.
@@ -84,9 +84,8 @@ function remaining(run) {
   const u = loadUsers().find(x => x.id === run.uid);
   if (!u || u.status !== 'approved') throw new Error('บัญชีไม่ได้รับอนุมัติ');
   const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
-  const daily = u.dailyUsage?.day === day ? u.dailyUsage.tokens : 0;
   const globalDaily = loadUsers().reduce((n, x) => n + (x.dailyUsage?.day === day ? x.dailyUsage.tokens : 0), 0);
-  return Math.min(limits.requestTokens - run.spent, u.quota > 0 ? u.quota - u.used : Infinity, limits.dailyTokens - daily, limits.globalDailyTokens - globalDaily);
+  return tokenBudget(u, run.spent, globalDaily, day);
 }
 async function metered(run, payload, consume) {
   run.signal.throwIfAborted();
@@ -95,15 +94,20 @@ async function metered(run, payload, consume) {
   // Charge a conservative input-byte reservation before contacting the provider.
   // A crash/abort without final usage keeps the reservation; a successful response reconciles it.
   const input = Buffer.byteLength(JSON.stringify({ messages: payload.messages, tools: payload.tools })) + 1024;
-  const output = Math.min(limits.outputTokens, remaining(run) - input);
-  if (output < 128) throw Object.assign(new Error('ถึงงบ token ของงาน/โควตารายวันแล้ว กรุณาเริ่มแชตใหม่หรือลองวันถัดไป'), { status: 403 });
+  const budget = remaining(run);
+  const output = Math.min(limits.outputTokens, budget.tokens - input);
+  if (output < 128) {
+    try { await writePromptLog({ event: 'blocked', requestId: run.id, userId: run.uid, source: run.source, model: payload.model, prompt: payload.messages.findLast(m => m.role === 'user')?.content || '', code: budget.code, remainingTokens: budget.tokens, inputBytes: input }, KEY); } catch {}
+    throw Object.assign(new Error(budget.message), { status: 403, code: budget.code });
+  }
   payload.max_tokens = output;
   const audit = { requestId: run.id, callId: crypto.randomUUID(), userId: run.uid, source: run.source, model: payload.model, reasoningEffort: run.selection?.reasoningEffort || DEFAULT_MODEL.reasoningEffort, round: run.round = (run.round || 0) + 1 };
-  // Do not spend on a provider call unless its prompt has been recorded first.
-  try { await writePromptLog({ event: 'request', ...audit, prompt: payload.messages.findLast(m => m.role === 'user')?.content || '', inputBytes: input, maxOutputTokens: output }, KEY); }
-  catch { throw new Error('บันทึก prompt log ไม่สำเร็จ จึงหยุดก่อนเรียก DeepSeek'); }
+  // Reserve synchronously so concurrent accounts cannot both spend the same shared balance.
   const reserved = input + output;
   addUsage(run.uid, reserved); run.spent += reserved;
+  // Do not spend on a provider call unless its prompt has been recorded first.
+  try { await writePromptLog({ event: 'request', ...audit, prompt: payload.messages.findLast(m => m.role === 'user')?.content || '', inputBytes: input, maxOutputTokens: output }, KEY); }
+  catch { addUsage(run.uid, -reserved); run.spent -= reserved; throw new Error('บันทึก prompt log ไม่สำเร็จ จึงหยุดก่อนเรียก DeepSeek'); }
   let usage = null, status = null;
   try {
     const res = await fetch('https://api.deepseek.com/chat/completions', {
@@ -786,7 +790,7 @@ const server = http.createServer(async (req, res) => {
         out.tokens = run.spent;
         out.used = me.used || 0; out.quota = me.quota;
         res.write(JSON.stringify({ type: 'done', ...out }) + '\n');
-      } catch (e) { res.write(JSON.stringify({ type: 'error', error: String(e.message || e), used: me.used || 0, quota: me.quota }) + '\n'); }
+      } catch (e) { res.write(JSON.stringify({ type: 'error', error: String(e.message || e), code: e.code, used: me.used || 0, quota: me.quota }) + '\n'); }
       finally { activeRuns.delete(me.id); res.off('close', disconnected); }
       return res.end();
     }
@@ -804,7 +808,7 @@ const server = http.createServer(async (req, res) => {
       return fs.createReadStream(fp).pipe(res); // stream กันไฟล์ใหญ่กินแรม
     }
     res.writeHead(404); res.end('not found');
-  } catch (e) { if (!res.destroyed && !res.writableEnded) J(res, e.status || 400, { error: String(e.message || e) }); }
+  } catch (e) { if (!res.destroyed && !res.writableEnded) J(res, e.status || 400, { error: String(e.message || e), code: e.code }); }
 });
 // ---- WebSocket (zero-dep): แจ้งเตือน realtime + admin ส่งข้อความหา client ----
 const wsClients = new Map(); // userId -> Set<socket>

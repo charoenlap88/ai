@@ -28,6 +28,14 @@ Default spending controls (configured in the server environment):
 | MAX_CONCURRENT_RUNS | 2 across accounts; one per account |
 | LLM_TIMEOUT_MS | 120000 |
 
+An explicit account quota of `0` means unlimited account-level cumulative,
+per-request and daily token allowances. Such accounts still consume the shared
+`GLOBAL_DAILY_TOKEN_LIMIT`, and remain subject to round, context, output,
+concurrency and timeout controls. Positive-quota accounts keep all token caps.
+The profile exposes effective account allowances and the shared system limit;
+budget errors distinguish request, daily, cumulative and global limits. Blocked
+requests are also recorded in the private prompt audit without a provider call.
+
 Daily counters use Asia/Bangkok and are persisted in the existing users database.
 Each provider call reserves input UTF-8 bytes plus 1024 overhead and the maximum
 output allowance before sending it, then reconciles with reported usage. If a

@@ -18,6 +18,18 @@ export function configureLimits() { Object.assign(limits, {
   toolChars: 6000,
 }); }
 configureLimits();
+export function accountLimits(user) {
+  return { requestLimit: user.quota === 0 ? 0 : limits.requestTokens, dailyLimit: user.quota === 0 ? 0 : limits.dailyTokens, globalDailyLimit: limits.globalDailyTokens };
+}
+export function tokenBudget(user, spent, globalDaily, day) {
+  const caps = [{ tokens: limits.globalDailyTokens - globalDaily, code: 'GLOBAL_DAILY_TOKEN_LIMIT', message: 'งบ token รวมรายวันของระบบไม่พอสำหรับรอบถัดไป ทุกบัญชีใช้เพดานนี้ร่วมกัน กรุณาติดต่อผู้ดูแลหรือลองวันถัดไป' }];
+  if (user.quota !== 0) caps.push(
+    { tokens: limits.requestTokens - spent, code: 'REQUEST_TOKEN_LIMIT', message: 'งบ token ต่อคำสั่งไม่พอสำหรับบริบทและคำตอบรอบถัดไป กรุณาลดบริบทหรือให้ผู้ดูแลปรับโควตาบัญชี' },
+    { tokens: limits.dailyTokens - (user.dailyUsage?.day === day ? user.dailyUsage.tokens : 0), code: 'DAILY_TOKEN_LIMIT', message: 'งบ token รายวันของบัญชีไม่พอสำหรับรอบถัดไป กรุณาติดต่อผู้ดูแลหรือลองวันถัดไป' },
+    { tokens: user.quota > 0 ? user.quota - (user.used || 0) : Infinity, code: 'ACCOUNT_QUOTA_EXCEEDED', message: 'โควตา token สะสมของบัญชีไม่พอสำหรับรอบถัดไป กรุณาติดต่อผู้ดูแล' },
+  );
+  return caps.reduce((a, b) => b.tokens < a.tokens ? b : a);
+}
 export function validMessages(messages) {
   if (!Array.isArray(messages) || !messages.length || messages.length > 500 || messages.some(m => !m || !['user', 'assistant', 'system', 'tool'].includes(m.role) || (m.content != null && typeof m.content !== 'string'))) {
     throw Object.assign(new Error('รูปแบบข้อความไม่ถูกต้อง'), { status: 400 });
