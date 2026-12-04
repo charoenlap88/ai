@@ -75,7 +75,7 @@ function addUsage(uid, tokens) {
   u.dailyUsage.tokens = Math.max(0, u.dailyUsage.tokens + tokens); saveUsers(a);
 }
 const activeRuns = new Map();
-function beginRun(uid, source, signal = AbortSignal.timeout(limits.timeoutMs)) {
+function beginRun(uid, source, signal = new AbortController().signal) {
   if (activeRuns.has(uid)) throw Object.assign(new Error('มีงานกำลังทำอยู่ กรุณาหยุดหรือรอให้งานเดิมจบ'), { status: 429 });
   if (activeRuns.size >= limits.concurrent) throw Object.assign(new Error('ระบบกำลังทำงานเต็ม กรุณาลองอีกครั้ง'), { status: 429 });
   const run = { uid, source, signal, spent: 0, id: crypto.randomUUID() }; activeRuns.set(uid, run); return run;
@@ -112,7 +112,7 @@ async function metered(run, payload, consume) {
   try {
     const res = await fetch('https://api.deepseek.com/chat/completions', {
       method: 'POST', headers: { authorization: 'Bearer ' + KEY, 'content-type': 'application/json' },
-      body: JSON.stringify(payload), signal: run.signal,
+      body: JSON.stringify(payload), signal: AbortSignal.any([run.signal, AbortSignal.timeout(limits.timeoutMs)]),
     });
     status = res.status;
     if (!res.ok) { usage = 0; throw new Error('DeepSeek HTTP ' + res.status); }
@@ -149,7 +149,7 @@ function safe(root, p) {
 const TOOLS = [
   { type: 'function', function: { name: 'list_dir', description: 'ลิสต์ไฟล์/โฟลเดอร์ (path สัมพัทธ์กับ root)', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } } },
   { type: 'function', function: { name: 'read_file', description: 'อ่านไฟล์ข้อความ', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } } },
-  { type: 'function', function: { name: 'write_file', description: 'สร้าง/เขียนทับไฟล์ (backup อัตโนมัติ)', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } } },
+  { type: 'function', function: { name: 'write_file', description: 'เขียนไฟล์เป็นส่วนสั้น ๆ ไม่เกิน 2500 ตัวอักษรต่อครั้ง; ครั้งแรก append=false ต่อไป append=true (backup อัตโนมัติ)', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' }, append: { type: 'boolean', description: 'true = ต่อท้ายไฟล์เดิมโดยไม่เขียนทับ' } }, required: ['path', 'content'] } } },
   { type: 'function', function: { name: 'web_search', description: 'ค้นหาข้อมูลบนอินเทอร์เน็ต (คืนหัวข้อ+ลิงก์)', parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } } },
   { type: 'function', function: { name: 'generate_image', description: 'สร้างรูปภาพจากคำบรรยาย (ฟรี ไม่มีค่าใช้จ่าย) — คืน URL รูป ให้แสดงต่อ user ด้วย markdown ![](url)', parameters: { type: 'object', properties: { prompt: { type: 'string', description: 'คำบรรยายรูป (ภาษาอังกฤษได้ผลดีสุด)' }, width: { type: 'number' }, height: { type: 'number' } }, required: ['prompt'] } } },
   { type: 'function', function: { name: 'make_file', description: 'สร้างไฟล์ให้ user ดาวน์โหลด รองรับ .xlsx(Excel)/.docx(Word)/.csv/.txt/.md/.html/.json — คืนลิงก์ดาวน์โหลด', parameters: { type: 'object', properties: { filename: { type: 'string', description: 'ชื่อไฟล์พร้อมนามสกุล เช่น report.xlsx, letter.docx, data.csv' }, content: { type: 'string', description: 'เนื้อหา: .xlsx ใส่เป็น CSV (คั่น comma ขึ้นบรรทัดใหม่=แถว), .docx ใส่ข้อความ (ขึ้นบรรทัด=ย่อหน้า), อื่นๆใส่เนื้อหาตรงๆ' }, append: { type: 'boolean', description: 'true = ต่อท้ายไฟล์ชื่อเดียวกันที่เพิ่งสร้างในบทสนทนานี้ (ใช้เขียนไฟล์ .txt/.md/.html/.json/.csv ที่ยาวมากแบ่งหลายครั้ง)' } }, required: ['filename', 'content'] } } },
@@ -344,9 +344,10 @@ async function runTool(name, args, allowWrite, allowShell, log, root, onNotify, 
       const bdir = path.join(root, '.ds-backups'); fs.mkdirSync(bdir, { recursive: true });
       fs.copyFileSync(abs, path.join(bdir, path.basename(abs) + '.' + Date.now() + '.bak'));
     }
-    fs.writeFileSync(abs, args.content);
-    log.push('✏️ เขียน ' + args.path + ' (' + args.content.length + ' ตัวอักษร)');
-    return 'เขียนสำเร็จ';
+    if (typeof args.content !== 'string') throw new Error('content ต้องเป็นข้อความ');
+    if (args.append) fs.appendFileSync(abs, args.content); else fs.writeFileSync(abs, args.content);
+    log.push('✏️ ' + (args.append ? 'ต่อท้าย ' : 'เขียน ') + args.path + ' (' + args.content.length + ' ตัวอักษร)');
+    return (args.append ? 'ต่อท้ายสำเร็จ' : 'เขียนสำเร็จ') + ' (' + fs.statSync(abs).size + ' bytes)';
   }
   throw new Error('unknown tool ' + name);
 }
@@ -359,7 +360,8 @@ const sysPrompt = (root, isAdmin) => `คุณคือ "LAPAI" ผู้ช่
 - ต้องการสร้างรูป ให้ใช้ tool generate_image (ฟรี) แล้วแทรกรูปในคำตอบด้วย markdown ![](url)
 - ถ้าต้องอธิบาย flow / ผังงาน / ลำดับขั้น / สถาปัตยกรรม / diagram ให้วาดด้วย Mermaid ในบล็อก \`\`\`mermaid ... \`\`\` (เว็บจะ render เป็นแผนภาพให้อัตโนมัติ)
 - ผู้ใช้อยากได้ไฟล์ (Excel/Word/CSV/txt/html) ให้ใช้ tool make_file แล้วส่งลิงก์ดาวน์โหลดให้ (xlsx ใส่ content เป็น CSV, docx ใส่เป็นข้อความ)
-- ⚠️ ไฟล์/โค้ดยาวมาก (เช่น เกม HTML): อย่ายัดทั้งไฟล์ใน make_file ครั้งเดียว (จะโดนตัดกลางคัน) — ให้แบ่งเขียนหลายครั้ง: ครั้งแรก append=false ครั้งต่อๆ ไป append=true ครั้งละ ~150 บรรทัด จนจบไฟล์ แล้วค่อยส่งลิงก์
+- ⚠️ ไฟล์/โค้ดยาวมาก (เช่น เกม HTML): อย่ายัดทั้งไฟล์ใน make_file ครั้งเดียว (จะโดนตัดกลางคัน) — ให้แบ่งเขียนหลายครั้ง: ครั้งแรก append=false ครั้งต่อๆ ไป append=true ครั้งละไม่เกิน 60 บรรทัดและ 2500 ตัวอักษร จนจบไฟล์ แล้วค่อยส่งลิงก์
+- โปรเจกต์ในโฟลเดอร์งาน: ใช้ write_file แบ่งเขียนครั้งละไม่เกิน 60 บรรทัดและ 2500 ตัวอักษร ครั้งแรก append=false แล้วต่อด้วย append=true จนจบ ห้ามส่งโค้ดยาวผ่าน run_command ถ้าใช้ write_file ได้ ทำทุกขั้นจนตรวจเสร็จแล้วจึงตอบสรุป
 - 📋 งานที่มีหลายขั้นตอน ให้วางแผนด้วย task_add (สร้าง checklist) แล้วอัปเดต task_update เป็น running/done ตอนทำแต่ละขั้น (user จะเห็นแผงงานสถานะ real-time)
 - ⭐ ถ้าคำตอบเป็น "คำถามให้ผู้ใช้เลือก" (เช่น ถามว่าจะทำแบบไหน/เลือกอะไร) ให้จบด้วยบล็อก \`\`\`options โดยแต่ละบรรทัด = 1 ตัวเลือก (สั้นๆ) เว็บจะแสดงเป็นปุ่มให้กดได้เลย เช่น:\n\`\`\`options\nใช่ ทำเลย\nไม่ ขอแบบอื่น\n\`\`\`
 คุณเป็นผู้ช่วยเขียนโค้ด + ค้นคว้าข้อมูล เข้าถึงไฟล์ในโปรเจกต์ได้ (root = ${root})
@@ -405,10 +407,10 @@ async function chat(messages, allowWrite, allowShell, onStep, root, onNotify, ex
   if (agentInstr) msgs.push({ role: 'system', content: 'บทบาท/หน้าที่เฉพาะที่ผู้ใช้กำหนดให้คุณ (ยึดตามนี้เป็นหลัก):\n' + agentInstr });
   if (uid) { const _u = loadUsers().find(x => x.id === uid); const memText = ((_u && _u.memory) || []).map(m => '- ' + m.text).join('\n'); if (memText) msgs.push({ role: 'system', content: 'สิ่งที่คุณจำได้เกี่ยวกับผู้ใช้คนนี้ (ใช้ประกอบการตอบ ไม่ต้องพูดถึงถ้าไม่เกี่ยวข้อง):\n' + memText }); }
   msgs.push(...messages);
-  const MAX = limits.rounds; // ทำต่อเนื่องจนจบ (backstop กัน runaway)
-  const seen = {}; // นับคำสั่งซ้ำ กันวนไม่จบ
+  const MAX = limits.rounds; // 0 = ทำจนโมเดลจบงานหรือผู้ใช้กดหยุด
+  const seen = {}; // หยุดเฉพาะข้อผิดพลาดซ้ำโดยไม่มีความคืบหน้า
   let totalTokens = 0; // นับ token รวมทุกรอบ (สำหรับ quota)
-  for (let i = 0; i < MAX; i++) {
+  for (let i = 0; MAX === 0 || i < MAX; i++) {
     onStep && onStep('กำลังคิด... (' + (i + 1) + ')');
     run.signal.throwIfAborted();
     const round = await streamRound(trimMessages(msgs, tools, [], () => onStep && onStep('ย่อบริบทเครื่องมือที่ทำไปแล้วอัตโนมัติ · ไฟล์และโค้ดเดิมยังอยู่ครบ')), tools, onDelta, run);
@@ -419,17 +421,12 @@ async function chat(messages, allowWrite, allowShell, onStep, root, onNotify, ex
     for (const tc of m.tool_calls) {
       run.signal.throwIfAborted();
       const sig = tc.function.name + ':' + tc.function.arguments;
-      seen[sig] = (seen[sig] || 0) + 1;
-      if (seen[sig] > 4) { // เรียกคำสั่งเดิมซ้ำเกิน 4 ครั้ง = วนไม่จบ หยุดเอง
-        log.push('🛑 หยุด: เรียกคำสั่งเดิมซ้ำหลายครั้ง');
-        return { reply: 'หยุดอัตโนมัติ — agent เรียกคำสั่งเดิมซ้ำหลายรอบ (งานนี้อาจทำไม่ได้/ไม่มีข้อมูลให้ทำต่อ)', actions: log.items, truncated: true, tokens: totalTokens };
-      }
       let out, pArgs;
       try { pArgs = JSON.parse(tc.function.arguments || '{}'); }
       catch (e) { // อาร์กิวเมนต์ถูกตัดกลางคัน (มักเพราะไฟล์/โค้ดยาวเกิน max_tokens) → บอกโมเดลให้แบ่งเขียน
         const cut = round.finish === 'length';
         out = cut
-          ? 'อาร์กิวเมนต์ยาวเกินถูกตัด — เขียนไฟล์ให้สั้นลง หรือแบ่งเขียนหลายครั้งด้วย make_file: ครั้งแรก append=false แล้วครั้งต่อๆ ไป append=true (ครั้งละ ~150 บรรทัด)'
+          ? 'อาร์กิวเมนต์ถูกตัด ยังไม่ได้รันคำสั่งนี้ ห้ามส่งโค้ดยาวผ่าน run_command ให้แบ่งด้วย ' + (tc.function.name === 'make_file' ? 'make_file' : 'write_file') + ': ครั้งแรก append=false ต่อไป append=true ครั้งละไม่เกิน 60 บรรทัดและ 2500 ตัวอักษร โดยรักษาไฟล์ที่เขียนแล้ว'
           : 'อาร์กิวเมนต์ไม่ใช่ JSON ที่ถูกต้อง — ส่งใหม่ให้ครบถ้วน';
         log.push('⚠️ ' + tc.function.name + ': ' + (cut ? 'เนื้อหายาวเกิน แบ่งเขียนใหม่' : 'args เพี้ยน'));
         msgs.push({ role: 'tool', tool_call_id: tc.id, content: out });
@@ -437,6 +434,10 @@ async function chat(messages, allowWrite, allowShell, onStep, root, onNotify, ex
       }
       try { out = await runTool(tc.function.name, pArgs, allowWrite, allowShell, log, root, onNotify, ext, uid); }
       catch (e) { out = 'ERROR: ' + e.message; log.push('❌ ' + e.message); }
+      // Repeated successful reads/status polls are legitimate in long-running work.
+      const failed = /^(ERROR:|ปฏิเสธ:)/.test(String(out));
+      if (failed) seen[sig] = (seen[sig] || 0) + 1; else for (const key of Object.keys(seen)) delete seen[key];
+      if (seen[sig] > 4) return { reply: 'เครื่องมือเดิมผิดพลาดซ้ำโดยไม่มีความคืบหน้า กรุณาตรวจสิทธิ์หรือข้อมูลที่ขาดก่อนทำต่อ', actions: log.items, truncated: true, tokens: totalTokens };
       msgs.push({ role: 'tool', tool_call_id: tc.id, content: String(out).slice(0, limits.toolChars) });
     }
   }
@@ -758,7 +759,7 @@ const server = http.createServer(async (req, res) => {
       validMessages(b.messages);
       const selection = modelSelection(b.model, b.reasoningEffort);
       const controller = new AbortController();
-      const run = beginRun(me.id, 'companion', AbortSignal.any([controller.signal, AbortSignal.timeout(limits.timeoutMs)]));run.selection=selection;
+      const run = beginRun(me.id, 'companion', controller.signal);run.selection=selection;
       const disconnected = () => { if (!res.writableEnded) controller.abort(); }; res.on('close', disconnected);
       try {
         let contextCompacted = false;
@@ -783,16 +784,17 @@ const server = http.createServer(async (req, res) => {
         ? ((root && fs.existsSync(root) && fs.statSync(root).isDirectory()) ? path.resolve(root) : DEFAULT_ROOT)
         : (fs.mkdirSync(path.join(DIR, 'workspaces', me.id), { recursive: true }), path.join(DIR, 'workspaces', me.id));
       const controller = new AbortController();
-      const run = beginRun(me.id, 'chat', AbortSignal.any([controller.signal, AbortSignal.timeout(limits.timeoutMs)]));run.selection=selection;
+      const run = beginRun(me.id, 'chat', controller.signal);run.selection=selection;
       const disconnected = () => { if (!res.writableEnded) controller.abort(); }; res.on('close', disconnected);
-      res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-cache' });
+      res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' });
+      const heartbeat = setInterval(() => { if (!res.destroyed) res.write(JSON.stringify({ type: 'heartbeat' }) + '\n'); }, 15000);
       try {
         const out = await chat(messages || [], aw, ash, step => res.write(JSON.stringify({ type: 'step', text: step }) + '\n'), useRoot, msg => res.write(JSON.stringify({ type: 'notify', text: msg }) + '\n'), me.ext || {}, isAdmin, me.id, agentInstr, chunk => { if (!res.destroyed) res.write(JSON.stringify({ type: 'delta', text: chunk }) + '\n'); }, run);
         out.tokens = run.spent;
         out.used = me.used || 0; out.quota = me.quota;
         res.write(JSON.stringify({ type: 'done', ...out }) + '\n');
       } catch (e) { res.write(JSON.stringify({ type: 'error', error: String(e.message || e), code: e.code, used: me.used || 0, quota: me.quota }) + '\n'); }
-      finally { activeRuns.delete(me.id); res.off('close', disconnected); }
+      finally { clearInterval(heartbeat); activeRuns.delete(me.id); res.off('close', disconnected); }
       return res.end();
     }
     // ---- static ----

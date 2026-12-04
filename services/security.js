@@ -7,7 +7,7 @@ const positive = (key, fallback, max) => {
 };
 export const limits = {};
 export function configureLimits() { Object.assign(limits, {
-  rounds: positive('MAX_ROUNDS', 12, 30),
+  rounds: process.env.MAX_ROUNDS == null || process.env.MAX_ROUNDS === '' || Number(process.env.MAX_ROUNDS) === 0 ? 0 : positive('MAX_ROUNDS', 0, 1000),
   requestTokens: positive('MAX_REQUEST_TOKENS', 50000, 200000),
   outputTokens: positive('MAX_OUTPUT_TOKENS', 2048, 8192),
   dailyTokens: positive('DAILY_TOKEN_LIMIT', 250000, 10000000),

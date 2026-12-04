@@ -183,6 +183,7 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
       child.kill('SIGTERM'); await once(child, 'exit');
       for (const scenario of [
         { quota: 0, overrides: { DAILY_TOKEN_LIMIT: '1', MAX_REQUEST_TOKENS: '1024' }, status: 200 },
+        { quota: 0, overrides: { MAX_ROUNDS: '0', LLM_TIMEOUT_MS: '1000' }, status: 200, continuous: true },
         { quota: 1000000, cap: 'DAILY_TOKEN_LIMIT', code: 'DAILY_TOKEN_LIMIT', status: 403 },
         { quota: 1000000, overrides: { MAX_REQUEST_TOKENS: '1024' }, code: 'REQUEST_TOKEN_LIMIT', status: 403 },
         { quota: 0, cap: 'GLOBAL_DAILY_TOKEN_LIMIT', code: 'GLOBAL_DAILY_TOKEN_LIMIT', status: 403 },
@@ -196,6 +197,22 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
           await login(); assert.ok((await (await req('/api/categories', undefined, token)).json()).includes('ว่าง')); const before = fs.readFileSync(log, 'utf8');
           const me = await (await req('/api/auth/me', undefined, token)).json(); assert.equal(me.dailyLimit, scenario.quota === 0 ? 0 : Number(overrides.DAILY_TOKEN_LIMIT || env.DAILY_TOKEN_LIMIT));
           assert.equal(me.requestLimit, scenario.quota === 0 ? 0 : Number(overrides.MAX_REQUEST_TOKENS || env.MAX_REQUEST_TOKENS));
+          if (scenario.continuous) {
+            const started = Date.now();
+            const stream = await req('/api/chat', { root: dir, allowWrite: true, messages: [{ role: 'user', content: 'continuous-project' }] }, token);
+            assert.equal(stream.headers.get('x-accel-buffering'), 'no');
+            const events = (await stream.text()).trim().split('\n').map(JSON.parse);
+            assert.ok(events.some(e => e.type === 'done' && e.reply === 'ทำครบ 14 ส่วนแล้ว'));
+            assert.ok(!events.some(e => e.type === 'error')); assert.ok(Date.now() - started > 1000);
+            assert.equal(fs.readFileSync(path.join(dir, 'continuous-result.txt'), 'utf8'), Array.from({ length: 14 }, (_, i) => 'part-' + (i + 1) + '\n').join(''));
+            const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse).filter(x => x.text === 'continuous-project' && x.event === 'start'); assert.equal(calls.length, 15);
+            const split = await req('/api/chat', { root: dir, allowWrite: true, messages: [{ role: 'user', content: 'split-write-project' }] }, token);
+            const splitEvents = (await split.text()).trim().split('\n').map(JSON.parse);
+            assert.ok(splitEvents.some(e => e.type === 'done' && e.reply === 'แบ่งเขียนไฟล์สำเร็จ'));
+            assert.ok(splitEvents.some(e => e.type === 'step' && e.text.includes('เนื้อหายาวเกิน')));
+            assert.equal(fs.readFileSync(path.join(dir, 'split-result.txt'), 'utf8'), 'first\nsecond\n');
+            continue;
+          }
           const r = await req('/api/llm', { messages: [{ role: 'user', content: 'budget-check '.repeat(250) }] }, token); assert.equal(r.status, scenario.status);
           const body = await r.json();
           if (scenario.status === 403) {
