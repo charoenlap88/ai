@@ -25,6 +25,7 @@
       "local-tools.js",
       "browser-tools.js",
       "preview-tools.js",
+      "runtime-env.js",
       "updates.js",
       "assets/**"
     ],

@@ -232,3 +232,18 @@ and related background jobs, then steers the agent to skip that task and continu
 work. Clearing an active run's plan also prevents that run recreating the old checklist.
 Legacy entries without run ownership can be cancelled/removed, but cannot safely identify
 an old external process to terminate. Files, chat history and other accounts are retained.
+
+## Client toolchain discovery
+
+The desktop main process resolves its command environment from a bounded login-shell
+PATH probe and inherited/common Homebrew, Volta, asdf, mise, fnm and nvm directories.
+It does not change shell profiles or install Node. Shell startup output is discarded
+except for the PATH marker; no full environment is returned to the model. General
+commands and managed previews share this environment. Stop during command preparation
+prevents the command launching later.
+
+The authorized-project runtime_info bridge reports actual Node/npm executable paths
+and version probes separately from project package.json/node_modules/PnP presence.
+Local turns include this client evidence before generation. Missing node_modules does
+not establish that Node is absent or that dependencies are unavailable in a workspace.
+A fresh desktop installer is required for the environment resolver and runtime_info IPC.

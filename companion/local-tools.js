@@ -3,8 +3,8 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { exec, execFile } = require('node:child_process');
 const DANGER = /rm\s+-rf\s+[\/~]|\bmkfs\b|\bdd\s+if=|:\(\)\s*\{|>\s*\/dev\/|\bshutdown\b|\breboot\b|\bsudo\b/i;
-function createLocalTools() {
-  const roots = new Set(); let running = null;
+function createLocalTools({getEnv=require('./runtime-env.js').createRuntimeEnvironment()}={}) {
+  const roots = new Set(); let running = null,preparing=null;
   async function selectRoot(root) { const real = await fs.realpath(root); roots.add(real); return real; }
   async function safe(root, p = '.') {
     const realRoot = await fs.realpath(root);
@@ -34,10 +34,10 @@ function createLocalTools() {
   async function runCommand(root, command) {
     const cwd = await safe(root); const cmd = String(command || '');
     if (!cmd || DANGER.test(cmd)) return 'ปฏิเสธ: คำสั่งอันตรายหรือว่างเปล่า';
-    if (running) throw new Error('มีคำสั่งกำลังทำงานอยู่');
+    if (running||preparing) throw new Error('มีคำสั่งกำลังทำงานอยู่');const preparation={cancelled:false};preparing=preparation;let env;try{env=await getEnv();}finally{if(preparing===preparation)preparing=null;}if(preparation.cancelled)return 'ERROR: หยุดก่อนเริ่มคำสั่ง';
     return new Promise(resolve => {
       let timeout;
-      const child = exec(cmd, { cwd, timeout: 0, maxBuffer: 2e6, windowsHide: true, detached: process.platform !== 'win32' }, (error, stdout, stderr) => {
+      const child = exec(cmd, { cwd, env, timeout: 0, maxBuffer: 2e6, windowsHide: true, detached: process.platform !== 'win32' }, (error, stdout, stderr) => {
         clearTimeout(timeout);
         if (running === child) running = null;
         resolve((error ? 'ERROR: ' + String(stderr || error.message) : String(stdout || stderr || '(ไม่มี output)')).slice(0, 8000));
@@ -46,6 +46,7 @@ function createLocalTools() {
     });
   }
   function cancelCommand() {
+    if(preparing){preparing.cancelled=true;return true;}
     if (!running) return false;
     const child = running;
     if (process.platform === 'win32') execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
@@ -53,7 +54,8 @@ function createLocalTools() {
     return true;
   }
   async function hasFolder(root) { try { return roots.has(await fs.realpath(root)); } catch { return false; } }
-  const previews=require('./preview-tools.js').createPreviews({safe,danger:DANGER});
-  return { preview:previews.run,stopPreviews:previews.stopAll, selectRoot, hasFolder, listDir, readFile, writeFile, runCommand, cancelCommand };
+  const previews=require('./preview-tools.js').createPreviews({safe,danger:DANGER,getEnv});
+  async function runtimeInfo(root){await safe(root);const info=await require('./runtime-env.js').runtimeInfo(await getEnv(true));info.project={};for(const [key,file] of [['packageJson','package.json'],['nodeModules','node_modules'],['pnp','.pnp.cjs']])try{await fs.stat(await safe(root,file));info.project[key]=true;}catch{info.project[key]=false;}return info;}
+  return { runtimeInfo, preview:previews.run,stopPreviews:previews.stopAll, selectRoot, hasFolder, listDir, readFile, writeFile, runCommand, cancelCommand };
 }
 module.exports = { createLocalTools };

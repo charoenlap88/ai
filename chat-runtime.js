@@ -82,9 +82,10 @@ function settlePendingTools(run){const last=run.messages.findLastIndex(m=>m.role
 async function localSessionTurn(run){
   const workflow=await import('/agent-workflow.js');const policy=await api('/api/agent-policy');
   run.progress=await new workflow.WorkspaceProgress({read:p=>window.desktop.readFile(run.prefs.root,p),write:(p,text)=>window.desktop.writeFile(run.prefs.root,p,text,false)},{id:me.id+'-'+run.id,goal:run.messages.findLast(m=>m.role==='user')?.content,allowWrite:run.allowWrite,onWarning:text=>runStep(run,text)}).init();
+  if(window.desktop.runtimeInfo)try{const runtime=await window.desktop.runtimeInfo(run.prefs.root);run.progress.runtime=runtime;runStep(run,'ตรวจเครื่อง client: Node '+(runtime.node?.version||(runtime.node?.path?'พบไฟล์แต่เรียกไม่ได้':'หาไม่พบใน PATH ที่ตรวจ'))+' · npm '+(runtime.npm?.version||(runtime.npm?.path?'พบไฟล์แต่เรียกไม่ได้':'หาไม่พบใน PATH ที่ตรวจ')));}catch(e){runStep(run,'ตรวจ runtime ไม่สำเร็จ: '+e.message);}
   run.messages=run.messages.filter(m=>m.role!=='system'&&!m.workspaceContext);run.messages.unshift({role:'system',content:'คุณคือ LAPAI (DeepSeek) ตอบภาษาไทย ทำงานใน root='+run.prefs.root+'\n'+policy.rules});
   const workspaceContext={role:'user',content:run.progress.context(),workspaceContext:true};run.messages.splice(1,0,workspaceContext);
-  const tools=[...localToolDefinitions,workflow.PROGRESS_TOOL];if(window.desktop.preview)tools.push(...workflow.PREVIEW_TOOLS);if(window.desktop.browser){const catalog=await api('/api/browser-tool');tools.push(catalog.tool);}
+  const tools=[...localToolDefinitions,workflow.PROGRESS_TOOL];if(window.desktop.runtimeInfo)tools.push(workflow.RUNTIME_TOOL);if(window.desktop.preview)tools.push(...workflow.PREVIEW_TOOLS);if(window.desktop.browser){const catalog=await api('/api/browser-tool');tools.push(catalog.tool);}
   for(let round=1;;round++){
     run.controller.signal.throwIfAborted();for(const item of [...run.steering])appliedSteering(run,item);
     workspaceContext.content=run.progress.context();runStep(run,'กำลังคิด… รอบ '+round);run.roundController=new AbortController();let data;
@@ -97,7 +98,7 @@ async function localSessionTurn(run){
     if(!m.tool_calls?.length){if(run.steering.length)continue;run.thoughts[run.messages.length-1]=run.steps.slice();return;}
     for(const tc of m.tool_calls){
       if(run.controller.signal.aborted||run.steering.length){run.messages.push({role:'tool',tool_call_id:tc.id,content:'ยังไม่ได้ทำคำสั่งนี้ เพราะผู้ใช้หยุดหรือส่งคำแก้ไข'});continue;}
-      let output,args;try{args=JSON.parse(tc.function.arguments||'{}');output=tc.function.name==='browser'?await localBrowserTool(run,args):tc.function.name==='update_progress'?await run.progress.update(args):await executeLocalTool(run,tc.function.name,args);await run.progress.record(tc.function.name,args,output);}
+      let output,args;try{args=JSON.parse(tc.function.arguments||'{}');output=tc.function.name==='runtime_info'?await localRuntimeInfo(run):tc.function.name==='browser'?await localBrowserTool(run,args):tc.function.name==='update_progress'?await run.progress.update(args):await executeLocalTool(run,tc.function.name,args);await run.progress.record(tc.function.name,args,output);}
       catch(e){output='ERROR: '+e.message+' ถ้าอาร์กิวเมนต์ถูกตัด ครั้งนี้ยังไม่ทำงาน อ่านท้ายไฟล์จริงแล้วส่งเฉพาะส่วนที่ขาดครั้งละไม่เกิน 2500 ตัวอักษร ห้ามเริ่มทับส่วนที่สำเร็จ';}
       run.messages.push({role:'tool',tool_call_id:tc.id,content:String(output)});runStep(run,tc.function.name+' '+(args?.path||args?.command||''));
     }
@@ -128,3 +129,5 @@ function appendBrowserPreview(run,src){const preview=document.createElement('div
 async function localBrowserTool(run,args){const result=await window.desktop.browser(run.prefs.root,run.id,args);if(result.preview){appendBrowserPreview(run,result.preview);delete result.preview;}return JSON.stringify(result);}
 
 async function handleClientBrowserRequest(run,event){let result,error;try{if(!window.desktop?.browser)throw Error('ต้องใช้แอป LAPAI เพื่อเปิด browser ในเครื่อง');result=JSON.parse(await localBrowserTool(run,event.action));}catch(e){error=e.message;}if(run.controller.signal.aborted)return;await fetch('/api/runs/'+run.serverRunId+'/browser-results',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:event.id,result,error}),signal:run.controller.signal});}
+
+async function localRuntimeInfo(run){const runtime=await window.desktop.runtimeInfo(run.prefs.root);run.progress.runtime=runtime;return JSON.stringify(runtime);}

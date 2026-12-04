@@ -12,6 +12,7 @@ Menu.setApplicationMenu(Menu.buildFromTemplate([
 let win, tray, quitting = false;
 const local = require('./local-tools.js').createLocalTools();
 const testBrowser=require('./browser-tools.js').createElectronBrowser({BrowserWindow,local,screenshotDir:path.join(app.getPath('userData'),'ui-test-captures')});
+ipcMain.handle('local-runtime',async(event,args={})=>{trusted(event);return local.runtimeInfo(args.root);});
 ipcMain.handle('local-preview',async(event,args={})=>{trusted(event);return local.preview(args.root,args.id,args.action,args.args);});
 ipcMain.handle('test-browser',async(event,args={})=>{trusted(event);return testBrowser.run(args.root,args.id,args.action);});
 if (!app.requestSingleInstanceLock()) app.quit();

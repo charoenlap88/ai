@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('desktop', {
   ttsSpeak: (text, voice) => ipcRenderer.invoke('tts-speak', { text, voice }),
   ttsStop: () => ipcRenderer.invoke('tts-stop'),
   ttsVoices: () => ipcRenderer.invoke('tts-voices'),
+  runtimeInfo: root => ipcRenderer.invoke('local-runtime',{root}),
   preview: (root,id,action,args) => ipcRenderer.invoke('local-preview',{root,id,action,args}),
   browser: (root,id,action) => ipcRenderer.invoke('test-browser', {root,id,action}),
   listDir: (root, path) => ipcRenderer.invoke('local-list', { root, path }),
