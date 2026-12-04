@@ -25,6 +25,13 @@ globalThis.fetch = async (url, options) => {
   const m = text === 'later-error' || text === 'loop' || (text === 'reasoning-tool' && !p.messages.some(m=>m.role==='tool'))
     ? { role: 'assistant', content: null, tool_calls: [{ id: 't1', type: 'function', function: { name: 'notify', arguments: JSON.stringify({ message: 'step ' + p.messages.length }) } }] }
     : { role: 'assistant', content: 'สวัสดี' };
+  if(text==='task-controls'){
+    const add=(id,name,args)=>({id,type:'function',function:{name,arguments:JSON.stringify(args)}});
+    const created=p.messages.filter(m=>m.role==='tool'&&['task-a','task-b'].includes(m.tool_call_id));
+    if(!created.length){m.content=null;m.tool_calls=[add('task-a','task_add',{title:'Cancelable A'}),add('task-b','task_add',{title:'Keep B'})];}
+    else {const id=created.find(m=>m.tool_call_id==='task-a').content.match(/id ([\w-]+)/)[1];m.content=null;m.tool_calls=[add('running','task_update',{id,status:'running'}),add('sleep','run_command',{command:'node -e \"setTimeout(()=>console.log(1),15000)\"'})];}
+  }
+  if(text.startsWith('revive-task:')&&!p.messages.some(m=>m.role==='tool')){m.content=null;m.tool_calls=[{id:'revive',type:'function',function:{name:'task_update',arguments:JSON.stringify({id:text.slice(12),status:'running'})}}];}
   if(text==='client-browser-ui'&&!p.messages.some(m=>m.role==='tool')){m.content=null;m.tool_calls=[{id:'client-open',type:'function',function:{name:'browser',arguments:JSON.stringify({action:'open',url:'http://localhost:3000'})}}];}
   if(text==='workflow-project'){
     const call=(id,name,args)=>({id,type:'function',function:{name,arguments:JSON.stringify(args)}});

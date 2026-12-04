@@ -220,3 +220,15 @@ Client JSON handling detects proxy HTML/errors and reports the HTTP failure with
 dumping HTML or a JSON parser exception. Completed local tools/history/checkpoints
 remain intact; interrupted chats offer an explicit resume action. Ambiguous network
 failures do not automatically repeat paid provider calls.
+
+## Task checklist controls
+
+The Tasks drawer supports stopping one pending/running item, clearing completed/failed/
+cancelled items, or cancelling and clearing the entire account checklist. All routes
+use the signed-in account; another account cannot stop or clear these entries. Task
+cancellation is terminal to AI task_update calls. New tasks carry run/session ownership.
+Cancelling a live subtask interrupts its inference, signals its command/process group
+and related background jobs, then steers the agent to skip that task and continue other
+work. Clearing an active run's plan also prevents that run recreating the old checklist.
+Legacy entries without run ownership can be cancelled/removed, but cannot safely identify
+an old external process to terminate. Files, chat history and other accounts are retained.

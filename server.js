@@ -176,6 +176,18 @@ const FILE_BUILD = new Map(); // make_file append: uid|filename -> key (ไฟ�
 // แผนงานเก็บใน record ของ user (persist ข้าม restart)
 const userTasks = uid => { const u = loadUsers().find(x => x.id === uid); return (u && u.tasks) || []; };
 const wsTasks = uid => wsBroadcast({ type: 'tasks', tasks: userTasks(uid) }, uid); // push แผงงานล่าสุดให้ UI
+function stopTaskJob(job){try{process.kill(-job.proc.pid,'SIGCONT');process.kill(-job.proc.pid,'SIGTERM');}catch{try{job.proc.kill('SIGTERM');}catch{}}job.status='stopped';}
+function cancelTasks(uid,tasks,clearAll=false){
+  const ids=new Set(tasks.filter(t=>['pending','running'].includes(t.status)).map(t=>t.id));let signalled=0;
+  for(const run of activeRuns.values()){
+    if(run.uid!==uid)continue;if(clearAll)run.tasksCleared=true;const owned=tasks.filter(t=>ids.has(t.id)&&t.runId===run.id);if(!owned.length)continue;
+    const text='ผู้ใช้ยกเลิกงานย่อยเหล่านี้: '+owned.map(t=>t.id+' '+t.title).join('; ').slice(0,3000)+' ห้ามทำงานที่ยกเลิกต่อหรือสร้างรายการเดิมกลับ ให้ทำงานอื่นที่ยังไม่ถูกยกเลิกต่อ';
+    run.steers.push({id:'cancel-'+crypto.randomUUID(),text});run.turnController?.abort();if(ids.has(run.activeTaskId))run.taskController?.abort();signalled++;
+  }
+  for(const job of JOBS.values())if(job.uid===uid&&ids.has(job.taskId))stopTaskJob(job);
+  for(const task of tasks)if(ids.has(task.id)){task.status='cancelled';task.done=Date.now();}
+  return signalled;
+}
 const TASK_TOOLS = [
   { type: 'function', function: { name: 'task_add', description: 'เพิ่มงานย่อยลงแผนงาน (แสดงเป็น checklist ให้ user เห็นสถานะเรียงก่อน/หลัง) — คืน id · ใช้เมื่องานมีหลายขั้นตอน', parameters: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] } } },
   { type: 'function', function: { name: 'task_update', description: 'อัปเดตสถานะงานย่อย: running (กำลังทำ) / done (เสร็จ) / failed (ล้มเหลว)', parameters: { type: 'object', properties: { id: { type: 'string' }, status: { type: 'string' } }, required: ['id', 'status'] } } },
@@ -222,11 +234,11 @@ async function extractText(name, buf) {
   return buf.toString('utf8'); // txt/csv/md/json/code
 }
 
-async function runTool(name, args, allowWrite, allowShell, log, root, onNotify, ext, uid) {
+async function runTool(name, args, allowWrite, allowShell, log, root, onNotify, ext, uid, run) {
   if (name.startsWith('task_')) {
     const users = loadUsers(); const u = users.find(x => x.id === uid); if (!u) return 'ไม่พบผู้ใช้'; u.tasks = u.tasks || [];
-    if (name === 'task_add') { const t = { id: 'tk' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36), title: String(args.title || 'งาน').slice(0, 140), status: 'pending', created: Date.now() }; u.tasks.push(t); saveUsers(users); wsTasks(uid); return 'เพิ่มงาน: "' + t.title + '" (id ' + t.id + ')'; }
-    if (name === 'task_update') { const t = u.tasks.find(x => x.id === args.id); if (!t) return 'ไม่พบงาน ' + args.id; t.status = args.status || t.status; if (t.status === 'done' || t.status === 'failed') t.done = Date.now(); saveUsers(users); wsTasks(uid); if (t.status === 'done') wsBroadcast({ type: 'task_done', title: t.title }, uid); return 'อัปเดต "' + t.title + '" → ' + t.status; }
+    if (name === 'task_add') { if(run?.tasksCleared)return 'ปฏิเสธ: ผู้ใช้ล้างแผนงานนี้แล้ว ห้ามสร้างรายการเดิมกลับ';const t = { id: 'tk' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36), title: String(args.title || 'งาน').slice(0, 140), status: 'pending', created: Date.now(), runId:run?.id||null, sessionId:run?.sessionId||null }; u.tasks.push(t); saveUsers(users); wsTasks(uid); return 'เพิ่มงาน: "' + t.title + '" (id ' + t.id + ')'; }
+    if (name === 'task_update') { const t = u.tasks.find(x => x.id === args.id); if (!t) return 'ไม่พบงาน ' + args.id;if(t.status==='cancelled')return 'ปฏิเสธ: ผู้ใช้หยุดงานนี้แล้ว ห้ามทำต่อหรือสร้างกลับ';if(!['pending','running','done','failed'].includes(args.status))return 'ERROR: สถานะงานไม่ถูกต้อง';if(run&&t.runId&&t.runId!==run.id&&[...activeRuns.values()].some(r=>r.id===t.runId))return 'ปฏิเสธ: งานนี้อยู่ในการทำงานอีกแชต';t.status = args.status;if(run&&t.status==='running'){t.runId=run.id;t.sessionId=run.sessionId||null;run.activeTaskId=t.id;run.taskController=new AbortController();}else if(run?.activeTaskId===t.id){run.activeTaskId=null;run.taskController=null;} if (t.status === 'done' || t.status === 'failed') t.done = Date.now(); saveUsers(users); wsTasks(uid); if (t.status === 'done') wsBroadcast({ type: 'task_done', title: t.title }, uid); return 'อัปเดต "' + t.title + '" → ' + t.status; }
     if (name === 'task_list') { return u.tasks.length ? u.tasks.map(t => '[' + t.status + '] ' + t.title).join('\n') : 'ยังไม่มีงานในแผน'; }
   }
   if (name === 'memory_add') { const users = loadUsers(); const u = users.find(x => x.id === uid); if (!u) return 'ไม่พบผู้ใช้'; u.memory = u.memory || []; u.memory.push({ id: 'm' + Date.now().toString(36), text: String(args.text || '').slice(0, 300), created: Date.now() }); if (u.memory.length > 200) u.memory = u.memory.slice(-200); saveUsers(users); return 'จำไว้แล้ว: ' + args.text; }
@@ -276,8 +288,8 @@ async function runTool(name, args, allowWrite, allowShell, log, root, onNotify, 
     const cmd = args.command || '';
     if (/rm\s+-rf\s+[\/~]|\bmkfs|\bdd\s+if=|:\(\)\s*\{|>\s*\/dev\/|\bshutdown\b|\breboot\b|\bsudo\b/i.test(cmd)) return 'ปฏิเสธ: คำสั่งอันตราย';
     const id = 'j' + Date.now().toString(36);
-    const proc = spawn('bash', ['-c', cmd], { cwd: root });
-    const job = { id, cmd, status: 'running', out: [], started: Date.now(), proc };
+    const proc = spawn('bash', ['-c', cmd], { cwd: root, detached:true });
+    const job = { id, cmd, status: 'running', out: [], started: Date.now(), proc, uid, taskId:run?.activeTaskId||null };
     proc.stdout.on('data', d => job.out.push(d.toString()));
     proc.stderr.on('data', d => job.out.push(d.toString()));
     proc.on('exit', c => { job.status = 'exited:' + c; });
@@ -286,11 +298,11 @@ async function runTool(name, args, allowWrite, allowShell, log, root, onNotify, 
     return 'เริ่ม background job แล้ว id=' + id + ' (ใช้ bg_status ดูความคืบหน้า)';
   }
   if (name.startsWith('bg_')) {
-    const j = JOBS.get(args.id); if (!j) return 'ไม่พบ job ' + args.id;
+    const j = JOBS.get(args.id); if (!j||j.uid!==uid) return 'ไม่พบ job ' + args.id;
     const secs = Math.round((Date.now() - j.started) / 1000);
     if (name === 'bg_status') return `id=${j.id} · สถานะ=${j.status} · รันมา ${secs} วิ\n--- output ล่าสุด ---\n${j.out.join('').slice(-2000) || '(ยังไม่มี output)'}`;
     if (name === 'bg_output') return j.out.join('').slice(-8000) || '(ยังไม่มี output)';
-    if (name === 'bg_stop') { try { j.proc.kill('SIGTERM'); } catch {} j.status = 'stopped'; return 'หยุด ' + j.id + ' แล้ว'; }
+    if (name === 'bg_stop') { stopTaskJob(j); return 'หยุด ' + j.id + ' แล้ว'; }
     if (name === 'bg_pause') { try { j.proc.kill('SIGSTOP'); } catch {} j.status = 'paused'; return 'พัก ' + j.id + ' ชั่วคราว'; }
     if (name === 'bg_resume') { try { j.proc.kill('SIGCONT'); } catch {} j.status = 'running'; return 'ให้ ' + j.id + ' ทำงานต่อ'; }
   }
@@ -300,7 +312,10 @@ async function runTool(name, args, allowWrite, allowShell, log, root, onNotify, 
     if (/rm\s+-rf\s+[\/~]|\bmkfs|\bdd\s+if=|:\(\)\s*\{|>\s*\/dev\/|\bshutdown\b|\breboot\b|\bsudo\b/i.test(cmd)) return 'ปฏิเสธ: คำสั่งอันตราย (บล็อกไว้)';
     log.push('⌨️ รัน: ' + cmd.slice(0, 80));
     try {
-      const { stdout, stderr } = await pexec(cmd, { cwd: root, timeout: 60000, maxBuffer: 2 * 1024 * 1024 });
+      const signal=run?AbortSignal.any([run.signal,...(run.taskController?[run.taskController.signal]:[])]):null;
+      const command=pexec(cmd,{cwd:root,timeout:60000,maxBuffer:2*1024*1024,detached:true,...(signal?{signal}:{})});
+      const killGroup=()=>{try{process.kill(-command.child.pid,'SIGTERM');}catch{}};signal?.addEventListener('abort',killGroup,{once:true});
+      let stdout,stderr;try{({stdout,stderr}=await command);}finally{signal?.removeEventListener('abort',killGroup);}
       return ((stdout || '') + (stderr ? '\n[stderr] ' + stderr : '')).slice(0, 8000) || '(ไม่มี output)';
     } catch (e) { return 'ERROR: ' + String(e.stderr || e.message || e).slice(0, 2000); }
   }
@@ -452,7 +467,7 @@ async function chat(messages, allowWrite, allowShell, onStep, root, onNotify, ex
         msgs.push({ role: 'tool', tool_call_id: tc.id, content: out });
         continue;
       }
-      try { out = tc.function.name==='browser' ? JSON.stringify(await requestClientBrowser(run,pArgs)) : tc.function.name==='update_progress' ? await progress.update(pArgs) : await runTool(tc.function.name, pArgs, allowWrite, allowShell, log, root, onNotify, ext, uid); await progress.record(tc.function.name,pArgs,out);if(tc.function.name==='update_progress')log.push('📝 อัปเดตแผนและความคืบหน้า');if(tc.function.name==='browser'){log.push('🌐 Browser · '+pArgs.action);try{const result=JSON.parse(out);if(result.screenshot)run.onBrowserPreview?.(result.screenshot);}catch{}} }
+      try { out = tc.function.name==='browser' ? JSON.stringify(await requestClientBrowser(run,pArgs)) : tc.function.name==='update_progress' ? await progress.update(pArgs) : await runTool(tc.function.name, pArgs, allowWrite, allowShell, log, root, onNotify, ext, uid, run); await progress.record(tc.function.name,pArgs,out);if(tc.function.name==='update_progress')log.push('📝 อัปเดตแผนและความคืบหน้า');if(tc.function.name==='browser'){log.push('🌐 Browser · '+pArgs.action);try{const result=JSON.parse(out);if(result.screenshot)run.onBrowserPreview?.(result.screenshot);}catch{}} }
       catch (e) { out = 'ERROR: ' + e.message; log.push('❌ ' + e.message); }
       // Repeated successful reads/status polls are legitimate in long-running work.
       const failed = /^(ERROR:|ปฏิเสธ:)/.test(String(out));
@@ -617,7 +632,13 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/kb' && req.method === 'POST') { const b = JSON.parse(await readBody(req) || '{}'); if (!b.text || !b.name) return J(res, 400, { error: 'ต้องมีชื่อ+เนื้อหา' }); const users = loadUsers(); const u = users.find(x => x.id === me.id); u.kb = u.kb || []; if (u.kb.length >= 50) return J(res, 400, { error: 'เอกสารเต็ม (สูงสุด 50)' }); u.kb.push({ id: 'kb' + Date.now().toString(36), name: String(b.name).slice(0, 120), text: String(b.text).slice(0, 300000) }); saveUsers(users); return J(res, 200, { ok: true, kb: u.kb.map(d => ({ id: d.id, name: d.name, size: d.text.length })) }); }
     if ((m = p.match(/^\/api\/kb\/([\w-]+)$/)) && req.method === 'DELETE') { const users = loadUsers(); const u = users.find(x => x.id === me.id); if (u) { u.kb = (u.kb || []).filter(x => x.id !== m[1]); saveUsers(users); } return J(res, 200, { ok: true }); }
     if (p === '/api/tasks' && req.method === 'GET') return J(res, 200, me.tasks || []);
-    if (p === '/api/tasks/clear' && req.method === 'POST') { const users = loadUsers(); const u = users.find(x => x.id === me.id); if (u) { u.tasks = (u.tasks || []).filter(t => t.status !== 'done' && t.status !== 'failed'); saveUsers(users); } return J(res, 200, { ok: true, tasks: (u && u.tasks) || [] }); }
+    if (p === '/api/tasks/clear' && req.method === 'POST') {
+      const b=JSON.parse(await readBody(req)||'{}');if(b.mode!=null&&!['finished','all'].includes(b.mode))return J(res,400,{error:'โหมดล้างงานไม่ถูกต้อง'});
+      const users=loadUsers(),u=users.find(x=>x.id===me.id);let signalled=0;if(u){if(b.mode==='all'){signalled=cancelTasks(me.id,u.tasks||[],true);u.tasks=[];}else u.tasks=(u.tasks||[]).filter(t=>!['done','failed','cancelled'].includes(t.status));saveUsers(users);wsTasks(me.id);}return J(res,200,{ok:true,tasks:u?.tasks||[],signalled});
+    }
+    if ((m=p.match(/^\/api\/tasks\/([\w-]+)\/stop$/)) && req.method==='POST'){
+      const users=loadUsers(),u=users.find(x=>x.id===me.id),task=u?.tasks?.find(t=>t.id===m[1]);if(!task)return J(res,404,{error:'ไม่พบงานของคุณ'});const signalled=cancelTasks(me.id,[task]);saveUsers(users);wsTasks(me.id);return J(res,200,{ok:true,tasks:u.tasks,signalled});
+    }
     if (p === '/api/backup' && req.method === 'GET') {
       if (me.role !== 'admin') return J(res, 403, { error: 'admin เท่านั้น' });
       const data = JSON.stringify(backupBundle(), null, 2);

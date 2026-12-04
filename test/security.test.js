@@ -38,7 +38,7 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
   const env = { ...process.env, PORT: String(port), ADMIN_EMAIL: 'admin@test.local', ADMIN_PASSWORD: 'a-test-password-only', DEEPSEEK_API_KEY: 'mock', FIREBASE_SA: '', FIREBASE_DB_URL: '', MOCK_LOG: log, MAX_ROUNDS: '3', MAX_REQUEST_TOKENS: '50000', MAX_OUTPUT_TOKENS: '2048', DAILY_TOKEN_LIMIT: '100000', GLOBAL_DAILY_TOKEN_LIMIT: '200000', ALLOW_REGISTRATION: '0' };
   const salt = Buffer.alloc(16, 1);
   fs.writeFileSync(path.join(dir, 'users.json'), JSON.stringify([{ id: 'fixture-admin', email: env.ADMIN_EMAIL, pass_hash: salt.toString('hex') + ':' + scryptSync(env.ADMIN_PASSWORD, salt, 64).toString('hex'), role: 'admin', status: 'approved', quota: 0, used: 0 }]));
-  const fixtures=JSON.parse(fs.readFileSync(path.join(dir,'users.json')));fixtures.push({...fixtures[0],id:'fixture-other',email:'other@test.local',role:'user',quota:10000});fs.writeFileSync(path.join(dir,'users.json'),JSON.stringify(fixtures));
+  const fixtures=JSON.parse(fs.readFileSync(path.join(dir,'users.json')));fixtures[0].tasks=[{id:'legacy-pending',title:'old waiting',status:'pending'},{id:'legacy-running',title:'old running',status:'running'},{id:'legacy-done',title:'old done',status:'done'}];fixtures.push({...fixtures[0],tasks:[{id:'other-task',title:'other account',status:'pending'}],id:'fixture-other',email:'other@test.local',role:'user',quota:10000});fs.writeFileSync(path.join(dir,'users.json'),JSON.stringify(fixtures));
   fs.writeFileSync(path.join(dir, 'tokens.json'), JSON.stringify({ 'legacy-token': 'fixture-admin' }));
   const child = spawn(process.execPath, ['--import', path.join(root, 'test/mock-provider.js'), 'server.js'], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = ''; child.stdout.on('data', d => output += d); child.stderr.on('data', d => output += d);
@@ -121,6 +121,19 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
       const proxy = await req('/api/llm', { messages, reasoningEffort: 'high' }, token); assert.equal(proxy.status, 200); assert.equal((await proxy.json()).contextCompacted, true);
       const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse).filter(x => ['context-project','context-proxy'].includes(x.text));
       assert.ok(calls.some(x => x.hasCheckpoint)); assert.ok(calls.every(x => x.contextBytes <= 40000));
+    });
+    await t.test('task controls clear stale entries, stop only an owned live subtask and keep cancellations final',async()=>{
+      const peer=(await (await req('/api/auth/login',{email:'other@test.local',password:env.ADMIN_PASSWORD})).json()).token;
+      assert.equal((await req('/api/tasks/legacy-running/stop',{},peer)).status,404);assert.equal((await req('/api/tasks/legacy-running/stop',{})).status,401);assert.equal((await req('/api/tasks/clear',{mode:'invalid'},token)).status,400);
+      let list=(await (await req('/api/tasks/clear',{},token)).json()).tasks;assert.equal(list.length,2);assert.ok(list.some(t=>t.id==='legacy-running'));
+      let stopped=await (await req('/api/tasks/legacy-running/stop',{},token)).json();assert.equal(stopped.signalled,0);assert.equal(stopped.tasks.find(t=>t.id==='legacy-running').status,'cancelled');assert.equal((await (await req('/api/tasks/clear',{mode:'all'},token)).json()).tasks.length,0);assert.equal((await (await req('/api/tasks',undefined,peer)).json()).length,1);
+      const id=(await (await req('/api/sessions',{title:'tasks',messages:[]},token)).json()).id;
+      let response=await req('/api/chat',{sessionId:id,root:dir,allowShell:true,messages:[{role:'user',content:'task-controls'}]},token);const text=response.text();
+      const task=await waitFor(async()=>(await (await req('/api/tasks',undefined,token)).json()).find(t=>t.status==='running'));
+      assert.equal(task.sessionId,id);stopped=await (await req('/api/tasks/'+task.id+'/stop',{},token)).json();assert.equal(stopped.signalled,1);assert.equal(stopped.tasks.find(t=>t.id===task.id).status,'cancelled');assert.equal(stopped.tasks.find(t=>t.title==='Keep B').status,'pending');assert.match(await text,/"type":"done"/);assert.equal((await (await req('/api/tasks/'+task.id+'/stop',{},token)).json()).signalled,0);
+      await ask('revive-task:'+task.id);list=await (await req('/api/tasks',undefined,token)).json();assert.equal(list.find(t=>t.id===task.id).status,'cancelled');
+      response=await req('/api/chat',{sessionId:id,root:dir,allowShell:true,messages:[{role:'user',content:'task-controls'}]},token);const next=response.text();await waitFor(async()=>(await (await req('/api/tasks',undefined,token)).json()).some(t=>t.status==='running'));
+      const cleared=await (await req('/api/tasks/clear',{mode:'all'},token)).json();assert.equal(cleared.signalled,1);assert.deepEqual(cleared.tasks,[]);assert.match(await next,/"type":"done"/);assert.deepEqual(await (await req('/api/tasks',undefined,token)).json(),[]);assert.equal((await (await req('/api/tasks',undefined,peer)).json()).length,1);
     });
     await t.test('cloud chat delegates browser to its desktop client with account-scoped results and no server browser',async()=>{
       const id=(await (await req('/api/sessions',{title:'client browser',messages:[]},token)).json()).id;
