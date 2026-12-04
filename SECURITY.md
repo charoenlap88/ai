@@ -188,3 +188,21 @@ data or perform other real transactions without explicit task authorization.
 `npm test` uses mocks and no paid provider calls, including the cloud/client browser
 relay and cross-account ownership checks. scripts/desktop-browser-smoke.cjs tests real
 Electron navigation, fill, click, mobile resizing and PNG capture against a local fixture.
+
+## Running and handing over a program
+
+For local workspaces, start_preview/preview_status/stop_preview manage dev servers in
+the desktop main process. Start requires shell permission and an authorized project
+directory, checks that the requested loopback URL is not already occupied, and returns
+readiness, command, URL and bounded logs. A preview stays available for user testing
+after model completion, expires after 20 minutes, and stops when the app quits. Each
+chat owns its process; at most two previews run. Neither these processes nor the browser
+run on the application server. Server file work still uses existing server command tools;
+client browser testing requires a URL reachable from the client.
+
+The shared policy requires reading actual project run instructions, launching/testing
+when permissions permit, fixing and retesting observed failures, then reporting exact
+setup/start commands, directory, URL, stop instructions and actual verification. It
+must distinguish unavailable testing from a passing result, and document RUN_GUIDE.md
+or README when appropriate and writing is permitted. This is a workflow instruction,
+not a guarantee that a model's claims are correct; tool results remain the evidence.

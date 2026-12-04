@@ -12,6 +12,7 @@ Menu.setApplicationMenu(Menu.buildFromTemplate([
 let win, tray, quitting = false;
 const local = require('./local-tools.js').createLocalTools();
 const testBrowser=require('./browser-tools.js').createElectronBrowser({BrowserWindow,local,screenshotDir:path.join(app.getPath('userData'),'ui-test-captures')});
+ipcMain.handle('local-preview',async(event,args={})=>{trusted(event);return local.preview(args.root,args.id,args.action,args.args);});
 ipcMain.handle('test-browser',async(event,args={})=>{trusted(event);return testBrowser.run(args.root,args.id,args.action);});
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
@@ -33,7 +34,7 @@ function createTray() {
   ]));
   tray.on('click', () => { win.isVisible() ? win.hide() : (win.show(), win.focus()); });
 }
-app.on('before-quit', () => { quitting = true; local.cancelCommand(); testBrowser.closeAll(); });
+app.on('before-quit', () => { quitting = true; local.cancelCommand(); local.stopPreviews(); testBrowser.closeAll(); });
 
 // Desktop OAuth client (installed app) — secret ของ desktop client ไม่ถือเป็นความลับตามสเปค Google
 const GA = { clientId: '435463760499-kkf0uj2t7i5jb14md609abd15i41jte5.apps.googleusercontent.com', clientSecret: 'INJECT_AT_BUILD' };

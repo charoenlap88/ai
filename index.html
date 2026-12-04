@@ -1187,6 +1187,7 @@ if(window.desktop && window.desktop.isDesktop){
   localToolDefinitions=LOCAL_TOOLS;
   executeLocalTool=async function(run,name,a){
     const root=run.prefs.root;
+    if(['start_preview','preview_status','stop_preview'].includes(name)){if(name==='start_preview'&&!run.allowShell)return 'ปฏิเสธ: ต้องเปิดสิทธิ์รันคำสั่งก่อนเริ่มโปรแกรม';return JSON.stringify(await window.desktop.preview(root,run.id,name,a));}
     if(name==='notify'){runStep(run,a.message||'');return 'แจ้งแล้ว';}
     if(name==='list_dir')return window.desktop.listDir(root,a.path);
     if(name==='read_file')return window.desktop.readFile(root,a.path,a.tail);

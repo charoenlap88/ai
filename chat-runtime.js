@@ -84,7 +84,7 @@ async function localSessionTurn(run){
   run.progress=await new workflow.WorkspaceProgress({read:p=>window.desktop.readFile(run.prefs.root,p),write:(p,text)=>window.desktop.writeFile(run.prefs.root,p,text,false)},{id:me.id+'-'+run.id,goal:run.messages.findLast(m=>m.role==='user')?.content,allowWrite:run.allowWrite,onWarning:text=>runStep(run,text)}).init();
   run.messages=run.messages.filter(m=>m.role!=='system'&&!m.workspaceContext);run.messages.unshift({role:'system',content:'คุณคือ LAPAI (DeepSeek) ตอบภาษาไทย ทำงานใน root='+run.prefs.root+'\n'+policy.rules});
   const workspaceContext={role:'user',content:run.progress.context(),workspaceContext:true};run.messages.splice(1,0,workspaceContext);
-  const tools=[...localToolDefinitions,workflow.PROGRESS_TOOL];if(window.desktop.browser){const catalog=await api('/api/browser-tool');tools.push(catalog.tool);}
+  const tools=[...localToolDefinitions,workflow.PROGRESS_TOOL];if(window.desktop.preview)tools.push(...workflow.PREVIEW_TOOLS);if(window.desktop.browser){const catalog=await api('/api/browser-tool');tools.push(catalog.tool);}
   for(let round=1;;round++){
     run.controller.signal.throwIfAborted();for(const item of [...run.steering])appliedSteering(run,item);
     workspaceContext.content=run.progress.context();runStep(run,'กำลังคิด… รอบ '+round);run.roundController=new AbortController();let data;

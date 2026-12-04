@@ -53,6 +53,7 @@ function createLocalTools() {
     return true;
   }
   async function hasFolder(root) { try { return roots.has(await fs.realpath(root)); } catch { return false; } }
-  return { selectRoot, hasFolder, listDir, readFile, writeFile, runCommand, cancelCommand };
+  const previews=require('./preview-tools.js').createPreviews({safe,danger:DANGER});
+  return { preview:previews.run,stopPreviews:previews.stopAll, selectRoot, hasFolder, listDir, readFile, writeFile, runCommand, cancelCommand };
 }
 module.exports = { createLocalTools };

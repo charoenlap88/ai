@@ -24,6 +24,7 @@
       "tts.js",
       "local-tools.js",
       "browser-tools.js",
+      "preview-tools.js",
       "updates.js",
       "assets/**"
     ],
