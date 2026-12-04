@@ -23,7 +23,7 @@ import * as google from './services/google.js';
 import { MODEL_CHOICES, EFFORT_CHOICES, modelSelection, modelPayload } from './services/models.js';
 import { limits, configureLimits, trimMessages, publicFile, validMessages, accountLimits, tokenBudget, sharedDailyUsage } from './services/security.js';
 import { readApiJson } from './api-response.js';
-import { WorkspaceProgress, WORKFLOW_RULES, PROGRESS_TOOL } from './agent-workflow.js';
+import { WorkspaceProgress, agentPolicy, POLICY_VERSION, PROGRESS_TOOL } from './agent-workflow.js';
 import { BROWSER_TOOL, requestClientBrowser, respondClientBrowser, closeClientBrowser } from './services/browser.js';
 import { workspaceIO } from './services/workspace.js';
 import { writePromptLog } from './services/prompt-log.js';
@@ -395,8 +395,7 @@ const sysPrompt = (root, isAdmin) => `คุณคือ "LAPAI" ผู้ช่
 - 🔄 งานที่ใช้เวลานาน (build/ติดตั้ง/สคริปต์ยาว) ให้ bg_start เป็น background แล้วเช็คด้วย bg_status ว่าใกล้เสร็จยัง · พัก bg_pause · ต่อ bg_resume · หยุด bg_stop · ระหว่างนั้น notify อัปเดตความคืบหน้าเป็นระยะ
 - ก่อนแก้โค้ด: list_dir ดูโครงสร้าง + ถ้ามีไฟล์กฎในโปรเจกต์ (AGENT_RULES.md, CLAUDE.md, RULES.md, README.md) ให้ read_file อ่านก่อนแล้วทำตามกฎนั้น
 - ทำเสร็จสรุปสั้นๆ เป็นภาษาไทย พร้อมอ้างอิงลิงก์ที่ใช้
-${WORKFLOW_RULES}
-${AGENT_RULES ? '\n===== กฎการเขียน/แก้โค้ด (ต้องทำตามเคร่งครัด) =====\n' + AGENT_RULES : ''}`;
+${agentPolicy(AGENT_RULES)}`;
 
 // เรียก DeepSeek แบบ stream — สตรีม content ทีละชิ้นผ่าน onDelta, ประกอบ tool_calls จาก fragment
 async function streamRound(msgs, tools, onDelta, run) {
@@ -703,7 +702,7 @@ const server = http.createServer(async (req, res) => {
     }
     // ---- โฟลเดอร์ ----
     if (p === '/api/browser-tool' && req.method==='GET') return J(res,200,{tool:BROWSER_TOOL});
-    if (p === '/api/agent-policy' && req.method==='GET') return J(res,200,{rules:AGENT_RULES+'\n'+WORKFLOW_RULES});
+    if (p === '/api/agent-policy' && req.method==='GET') return J(res,200,{version:POLICY_VERSION,rules:agentPolicy(AGENT_RULES)});
     if (p === '/api/models' && req.method === 'GET') return J(res, 200, { models: MODEL_CHOICES, efforts: EFFORT_CHOICES, defaults: DEFAULT_MODEL });
     if (p === '/api/root' && req.method === 'GET') return J(res, 200, { root: me.role === 'admin' ? DEFAULT_ROOT : path.join(DIR, 'workspaces', me.id), hasKey: !!KEY }); // ค่าเริ่มต้น (แต่ละ session เลือกเอง)
     if (p === '/api/browse') {

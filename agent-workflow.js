@@ -1,3 +1,5 @@
+export const POLICY_VERSION = '2026-12-04.1';
+export const agentPolicy = rules => '[LAPAI_POLICY ' + POLICY_VERSION + ']\n' + WORKFLOW_RULES + '\n' + rules;
 // Shared by the cloud runtime and desktop renderer. No model calls for checkpoints.
 export const WORKFLOW_RULES = `วิธีทำงานต่อเนื่อง:
 - อ่านกฎโปรเจกต์และความคืบหน้าที่ระบบแนบเป็นข้อมูลประกอบ ก่อนแก้ไฟล์ ตรวจไฟล์จริงเสมอ อย่าเชื่อบันทึกเก่าแทนไฟล์จริง

@@ -8,6 +8,7 @@ import { once } from 'node:events';
 import { scryptSync } from 'node:crypto';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { agentPolicy } from '../agent-workflow.js';
 import { publicFile, trimMessages } from '../services/security.js';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const waitFor = async (fn, timeout = 5000) => { const end = Date.now() + timeout; while (Date.now() < end) { const value = await fn(); if (value) return value; await new Promise(r => setTimeout(r, 30)); } throw new Error('Timed out'); };
@@ -156,7 +157,7 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
       const id=(await (await req('/api/sessions',{title:'workflow',messages:[],root:folder},token)).json()).id;
       const r=await req('/api/chat',{sessionId:id,root:folder,allowWrite:true,messages:[{role:'user',content:'workflow-project'}]},token);const events=(await r.text()).trim().split('\n').map(JSON.parse);assert.ok(events.some(e=>e.type==='done'&&e.reply==='workflow complete'),JSON.stringify(events));assert.equal(fs.readFileSync(path.join(folder,'workflow.txt'),'utf8'),'FIRST\nSECOND\n');
       const checkpoint=path.join(folder,'.lapai/tasks',uid+'-'+id,'TASK_PROGRESS.md');const saved=fs.readFileSync(checkpoint,'utf8');assert.match(saved,/append the second part/);assert.match(saved,/write_file workflow.txt/);assert.match(saved,/response completed/);
-      const resumed=await req('/api/chat',{sessionId:id,root:folder,allowWrite:false,messages:[{role:'user',content:'workflow-resume'}]},token);await resumed.text();const calls=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);assert.ok(calls.filter(c=>c.text==='workflow-project').every(c=>c.hasWorkspace&&c.hasProjectRule));assert.ok(calls.find(c=>c.text==='workflow-resume').hasSavedPlan);assert.equal((await req('/.lapai/tasks/'+uid+'-'+id+'/TASK_PROGRESS.md')).status,404);assert.equal((await req('/api/agent-policy',undefined,token)).status,200);
+      const resumed=await req('/api/chat',{sessionId:id,root:folder,allowWrite:false,messages:[{role:'user',content:'workflow-resume'}]},token);await resumed.text();const calls=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);assert.ok(calls.filter(c=>c.text==='workflow-project').every(c=>c.hasWorkspace&&c.hasProjectRule&&c.hasEngineeringPolicy));assert.ok(calls.find(c=>c.text==='workflow-resume').hasSavedPlan);assert.equal((await req('/.lapai/tasks/'+uid+'-'+id+'/TASK_PROGRESS.md')).status,404);const policyResponse=await req('/api/agent-policy',undefined,token);assert.equal(policyResponse.status,200);const policy=await policyResponse.json();assert.equal(policy.version,'2026-12-04.1');assert.equal(policy.rules,agentPolicy(fs.readFileSync(path.join(root,'AGENT_RULES.md'),'utf8')));
     });
     await t.test('session-scoped parallel work and live steering do not cancel another session', async () => {
       const make=async title=>(await (await req('/api/sessions',{title,messages:[]},token)).json()).id;
@@ -194,11 +195,11 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
       const result=await ask('empty-limit');assert.match(result.text,/ขีดจำกัด token/);
     });
     await t.test('duplicate work rejected and disconnect aborts upstream', async () => {
-      const controller = new AbortController(); const promise = req('/api/llm', { messages: [{ role: 'user', content: 'slow' }] }, token, controller.signal).catch(e => e);
-      await waitFor(() => fs.readFileSync(log, 'utf8').includes('"text":"slow"'));
+      const controller = new AbortController(); const promise = req('/api/llm', { messages: [{ role: 'user', content: 'disconnect-slow' }] }, token, controller.signal).catch(e => e);
+      await waitFor(() => fs.readFileSync(log, 'utf8').includes('"text":"disconnect-slow"'));
       assert.equal((await req('/api/llm', { messages: [{ role: 'user', content: 'duplicate' }] }, token)).status, 429);
       controller.abort(); await promise;
-      await waitFor(() => fs.readFileSync(log, 'utf8').includes('"event":"abort"'));
+      await waitFor(() => fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse).some(row=>row.event==='abort'&&row.text==='disconnect-slow'));
       await waitFor(async () => (await req('/api/llm', { messages: [{ role: 'user', content: 'after-abort' }] }, token)).status === 200);
     });
     await t.test('oversize messages and foreign schedules cannot trigger provider work', async () => {

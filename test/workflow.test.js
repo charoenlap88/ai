@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {WorkspaceProgress,WORKFLOW_RULES} from '../agent-workflow.js';
+import {WorkspaceProgress,WORKFLOW_RULES,agentPolicy,POLICY_VERSION} from '../agent-workflow.js';
 import {workspaceIO} from '../services/workspace.js';
 import {trimMessages} from '../services/security.js';
 test('workspace checkpoint resumes the same chat, preserves files and stays separate from other chats',async()=>{
@@ -25,4 +25,14 @@ test('checkpoint IO cannot follow a symlink outside the selected project',async(
 });
 test('compression pins workspace progress without promoting project text to system instructions',()=>{
  const msgs=[{role:'system',content:'trusted'},{role:'user',workspaceContext:true,content:'[LAPAI_WORKSPACE_CONTEXT] plan: continue app.js'}];for(let i=0;i<12;i++)msgs.push({role:'user',content:'task '+i},{role:'assistant',content:'reply '+i});const packed=trimMessages(msgs);assert.equal(packed[1].role,'user');assert.match(packed[1].content,/continue app.js/);assert.equal(packed.filter(m=>m.role==='system').length,1);assert.ok(!packed.some(m=>'workspaceContext' in m));assert.equal(msgs[1].workspaceContext,true);
+});
+
+test('active engineering policy survives tool-history compression intact',async()=>{
+ const rules=await fs.readFile(new URL('../AGENT_RULES.md',import.meta.url),'utf8');
+ const system={role:'system',content:agentPolicy(rules)},history=[system,{role:'user',workspaceContext:true,content:'[LAPAI_WORKSPACE_CONTEXT] Continue the verified files'},{role:'user',content:'Fix the UI and validate the flow'}];
+ for(let i=0;i<5;i++)history.push({role:'assistant',content:null,tool_calls:[{id:'c'+i,type:'function',function:{name:'read_file',arguments:JSON.stringify({path:'app.js'})}}]},{role:'tool',tool_call_id:'c'+i,content:'source text '.repeat(600)});
+ let compacted=false;const out=trimMessages(history,[],[],()=>{compacted=true;});
+ assert.ok(compacted);assert.deepEqual(out[0],system);assert.ok(out[0].content.includes(POLICY_VERSION));
+ assert.equal(out[1].role,'user');assert.match(out[1].content,/Continue the verified files/);
+ assert.equal(out.filter(m=>m.role==='system').length,1);
 });

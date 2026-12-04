@@ -6,7 +6,7 @@ let splitAttempt = 0;
 globalThis.fetch = async (url, options) => {
   if (String(url) !== 'https://api.deepseek.com/chat/completions') return original(url, options);
   const p = JSON.parse(options.body), text = p.messages.findLast(m => m.role === 'user')?.content || '';
-  const record = event => fs.appendFileSync(process.env.MOCK_LOG, JSON.stringify({ event, text, maxTokens: p.max_tokens, model:p.model, thinking:p.thinking?.type, effort:p.reasoning_effort, hasReasoning:p.messages.some(m=>m.reasoning_content), contextBytes:Buffer.byteLength(JSON.stringify({messages:p.messages,tools:p.tools})), hasBrowserTool:p.tools?.some(t=>t.function?.name==='browser')||false,hasWorkspace:p.messages.some(m=>m.workspaceContext===true||m.content?.startsWith('[LAPAI_WORKSPACE_CONTEXT]')), hasProjectRule:p.messages.some(m=>m.content?.includes('PROJECT_RULE_FIXTURE')), hasSavedPlan:p.messages.some(m=>m.content?.includes('append the second part')), hasCheckpoint:p.messages.some(m=>m.content?.startsWith('[LAPAI_CONTEXT_CHECKPOINT]')) }) + '\n');
+  const record = event => fs.appendFileSync(process.env.MOCK_LOG, JSON.stringify({ event, text, maxTokens: p.max_tokens, model:p.model, thinking:p.thinking?.type, effort:p.reasoning_effort, hasEngineeringPolicy:p.messages.some(m=>m.role==='system'&&m.content?.includes('[LAPAI_POLICY 2026-12-04.1]')), hasReasoning:p.messages.some(m=>m.reasoning_content), contextBytes:Buffer.byteLength(JSON.stringify({messages:p.messages,tools:p.tools})), hasBrowserTool:p.tools?.some(t=>t.function?.name==='browser')||false,hasWorkspace:p.messages.some(m=>m.workspaceContext===true||m.content?.startsWith('[LAPAI_WORKSPACE_CONTEXT]')), hasProjectRule:p.messages.some(m=>m.content?.includes('PROJECT_RULE_FIXTURE')), hasSavedPlan:p.messages.some(m=>m.content?.includes('append the second part')), hasCheckpoint:p.messages.some(m=>m.content?.startsWith('[LAPAI_CONTEXT_CHECKPOINT]')) }) + '\n');
   record('start');
   if (text === 'continuous-project') await new Promise((resolve, reject) => {
     const abort = () => { clearTimeout(timer); record('abort'); reject(options.signal.reason); };
@@ -15,7 +15,7 @@ globalThis.fetch = async (url, options) => {
     if (options.signal.aborted) abort();
   });
   if (text === 'provider-error' || (text === 'later-error' && p.messages.some(m => m.role === 'tool'))) return new Response('{}', { status: 503 });
-  if (text === 'slow' || text === 'steer-slow') {
+  if (text === 'slow' || text === 'disconnect-slow' || text === 'steer-slow') {
     await new Promise((resolve, reject) => {
       const timer = setTimeout(resolve, 5000);
       options.signal.addEventListener('abort', () => { clearTimeout(timer); record('abort'); reject(options.signal.reason); }, { once: true });
