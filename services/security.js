@@ -89,7 +89,7 @@ export function trimMessages(messages, tools, prefix = [], onCompact) {
   if (records.length) onCompact?.({ toolCalls: records.length, beforeBytes: before, afterBytes: size() });
   return packed();
 }
-const assets = new Set(['index.html', 'app.css', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'favicon.ico', 'lapai-icon.svg', 'lapai-wordmark.svg']);
+const assets = new Set(['index.html', 'chat-runtime.js', 'app.css', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'favicon.ico', 'lapai-icon.svg', 'lapai-wordmark.svg']);
 export function publicFile(root, pathname) {
   let name;
   try { name = decodeURIComponent(pathname === '/' ? '/index.html' : pathname).slice(1); } catch { return null; }

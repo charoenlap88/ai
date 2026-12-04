@@ -31,12 +31,13 @@ test('context trims complete older turns and rejects an oversized latest turn', 
 
 test('real HTTP routes: secret protection, token migration, usage, cancellation, budgets and ownership', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-server-'));
-  for (const name of ['server.js', 'package.json', 'index.html', 'app.css', 'AGENT_RULES.md', 'services']) fs.cpSync(path.join(root, name), path.join(dir, name), { recursive: true });
+  for (const name of ['server.js', 'package.json', 'index.html', 'chat-runtime.js', 'app.css', 'AGENT_RULES.md', 'services']) fs.cpSync(path.join(root, name), path.join(dir, name), { recursive: true });
   fs.writeFileSync(path.join(dir, '.env'), 'DEEPSEEK_API_KEY=not-a-real-key');
   const port = 22000 + Math.floor(Math.random() * 10000), log = path.join(dir, 'mock.log'); fs.writeFileSync(log, '');
   const env = { ...process.env, PORT: String(port), ADMIN_EMAIL: 'admin@test.local', ADMIN_PASSWORD: 'a-test-password-only', DEEPSEEK_API_KEY: 'mock', FIREBASE_SA: '', FIREBASE_DB_URL: '', MOCK_LOG: log, MAX_ROUNDS: '3', MAX_REQUEST_TOKENS: '50000', MAX_OUTPUT_TOKENS: '2048', DAILY_TOKEN_LIMIT: '100000', GLOBAL_DAILY_TOKEN_LIMIT: '200000', ALLOW_REGISTRATION: '0' };
   const salt = Buffer.alloc(16, 1);
   fs.writeFileSync(path.join(dir, 'users.json'), JSON.stringify([{ id: 'fixture-admin', email: env.ADMIN_EMAIL, pass_hash: salt.toString('hex') + ':' + scryptSync(env.ADMIN_PASSWORD, salt, 64).toString('hex'), role: 'admin', status: 'approved', quota: 0, used: 0 }]));
+  const fixtures=JSON.parse(fs.readFileSync(path.join(dir,'users.json')));fixtures.push({...fixtures[0],id:'fixture-other',email:'other@test.local',role:'user',quota:10000});fs.writeFileSync(path.join(dir,'users.json'),JSON.stringify(fixtures));
   fs.writeFileSync(path.join(dir, 'tokens.json'), JSON.stringify({ 'legacy-token': 'fixture-admin' }));
   const child = spawn(process.execPath, ['--import', path.join(root, 'test/mock-provider.js'), 'server.js'], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = ''; child.stdout.on('data', d => output += d); child.stderr.on('data', d => output += d);
@@ -119,6 +120,37 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
       const proxy = await req('/api/llm', { messages, reasoningEffort: 'high' }, token); assert.equal(proxy.status, 200); assert.equal((await proxy.json()).contextCompacted, true);
       const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse).filter(x => ['context-project','context-proxy'].includes(x.text));
       assert.ok(calls.some(x => x.hasCheckpoint)); assert.ok(calls.every(x => x.contextBytes <= 40000));
+    });
+    await t.test('session-scoped parallel work and live steering do not cancel another session', async () => {
+      const make=async title=>(await (await req('/api/sessions',{title,messages:[]},token)).json()).id;
+      const first=await make('first live'),second=await make('second live');
+      const response=await req('/api/chat',{sessionId:first,messages:[{role:'user',content:'steer-slow'}]},token);
+      const reader=response.body.getReader(),decoder=new TextDecoder();let text='',runId;
+      while(!runId){const chunk=await reader.read();assert.ok(!chunk.done);text+=decoder.decode(chunk.value,{stream:true});for(const line of text.trim().split('\n'))try{const e=JSON.parse(line);if(e.type==='start')runId=e.runId;}catch{}}
+      await waitFor(()=>fs.readFileSync(log,'utf8').includes('"text":"steer-slow"'));
+      assert.equal((await req('/api/chat',{sessionId:first,messages:[{role:'user',content:'duplicate-session'}]},token)).status,429);
+      const other=await req('/api/llm',{sessionId:second,messages:[{role:'user',content:'parallel-session'}]},token);assert.equal(other.status,200);await other.json();
+      assert.equal((await req('/api/llm',{sessionId:'not-owned',messages:[{role:'user',content:'forbidden'}]},token)).status,403);
+      assert.equal((await req('/api/runs/'+runId+'/steer',{id:'no-auth',text:'no access'})).status,401);
+      const peer=await (await req('/api/auth/login',{email:'other@test.local',password:env.ADMIN_PASSWORD})).json();assert.ok(peer.token);
+      assert.equal((await req('/api/runs/'+runId+'/steer',{id:'foreign',text:'not allowed'},peer.token)).status,409);
+      assert.equal((await req('/api/llm',{sessionId:first,messages:[{role:'user',content:'foreign session'}]},peer.token)).status,403);
+      assert.equal((await req('/api/browse?path='+encodeURIComponent(dir),undefined,peer.token)).status,403);
+      assert.equal((await req('/api/browse',{path:dir,name:'forbidden-folder'},peer.token)).status,403);
+      const steering=await req('/api/runs/'+runId+'/steer',{id:'correction-1',text:'steer-corrected'},token);assert.equal(steering.status,200);
+      for(;;){const chunk=await reader.read();if(chunk.done)break;text+=decoder.decode(chunk.value,{stream:true});}
+      const events=text.trim().split('\n').map(JSON.parse);assert.ok(events.some(e=>e.type==='steering-applied'&&e.id==='correction-1'));
+      assert.ok(events.some(e=>e.type==='done'));assert.ok(!events.some(e=>e.type==='error'));
+      const rows=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);assert.ok(rows.some(e=>e.event==='abort'&&e.text==='steer-slow'));assert.ok(rows.some(e=>e.event==='start'&&e.text==='steer-corrected'));
+      assert.equal((await req('/api/runs/'+runId+'/steer',{id:'finished',text:'too late'},token)).status,409);
+    });
+    await t.test('folder browsing supports arbitrary existing paths and explicit creation without escaping the parent',async()=>{
+      const folder=path.join(dir,'other-project');fs.mkdirSync(folder);
+      let r=await req('/api/browse?path='+encodeURIComponent(folder),undefined,token);assert.equal(r.status,200);const b=await r.json();assert.equal(b.path,fs.realpathSync(folder));assert.ok(b.shortcuts.some(x=>x.path==='/'));
+      r=await req('/api/browse',{path:folder,name:'โปรเจกต์ใหม่'},token);assert.equal(r.status,200);assert.ok(fs.statSync((await r.json()).path).isDirectory());
+      assert.equal((await req('/api/browse',{path:folder,name:'../escape'},token)).status,400);
+      assert.equal((await req('/api/browse',{path:folder,name:'โปรเจกต์ใหม่'},token)).status,400);
+      assert.equal((await req('/chat-runtime.js')).status,200);
     });
     await t.test('thinking that reaches output limit gives a useful final message on both routes',async()=>{
       const r=await req('/api/llm',{model:'deepseek-flash',reasoningEffort:'high',messages:[{role:'user',content:'empty-limit'}]},token);assert.equal(r.status,200);assert.match((await r.json()).message.content,/ขีดจำกัด token/);

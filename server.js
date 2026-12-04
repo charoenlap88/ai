@@ -75,10 +75,11 @@ function addUsage(uid, tokens) {
   u.dailyUsage.tokens = Math.max(0, u.dailyUsage.tokens + tokens); saveUsers(a);
 }
 const activeRuns = new Map();
-function beginRun(uid, source, signal = new AbortController().signal) {
-  if (activeRuns.has(uid)) throw Object.assign(new Error('มีงานกำลังทำอยู่ กรุณาหยุดหรือรอให้งานเดิมจบ'), { status: 429 });
+function beginRun(uid, source, signal = new AbortController().signal, sessionId = '') {
+  const key = uid + ':' + sessionId;
+  if (activeRuns.has(key)) throw Object.assign(new Error('แชตนี้มีงานกำลังทำอยู่'), { status: 429 });
   if (activeRuns.size >= limits.concurrent) throw Object.assign(new Error('ระบบกำลังทำงานเต็ม กรุณาลองอีกครั้ง'), { status: 429 });
-  const run = { uid, source, signal, spent: 0, id: crypto.randomUUID() }; activeRuns.set(uid, run); return run;
+  const run = { uid, source, signal, key, sessionId, spent: 0, id: crypto.randomUUID(), steers: [], steerIds: new Set() }; activeRuns.set(key, run); return run;
 }
 function remaining(run) {
   const u = loadUsers().find(x => x.id === run.uid);
@@ -112,7 +113,7 @@ async function metered(run, payload, consume) {
   try {
     const res = await fetch('https://api.deepseek.com/chat/completions', {
       method: 'POST', headers: { authorization: 'Bearer ' + KEY, 'content-type': 'application/json' },
-      body: JSON.stringify(payload), signal: AbortSignal.any([run.signal, AbortSignal.timeout(limits.timeoutMs)]),
+      body: JSON.stringify(payload), signal: AbortSignal.any([run.signal, ...(run.turnController ? [run.turnController.signal] : []), AbortSignal.timeout(limits.timeoutMs)]),
     });
     status = res.status;
     if (!res.ok) { usage = 0; throw new Error('DeepSeek HTTP ' + res.status); }
@@ -411,15 +412,21 @@ async function chat(messages, allowWrite, allowShell, onStep, root, onNotify, ex
   const seen = {}; // หยุดเฉพาะข้อผิดพลาดซ้ำโดยไม่มีความคืบหน้า
   let totalTokens = 0; // นับ token รวมทุกรอบ (สำหรับ quota)
   for (let i = 0; MAX === 0 || i < MAX; i++) {
+    for (const item of run.steers.splice(0)) { msgs.push({ role: 'user', content: item.text }); run.onSteer?.(item); }
     onStep && onStep('กำลังคิด... (' + (i + 1) + ')');
     run.signal.throwIfAborted();
-    const round = await streamRound(trimMessages(msgs, tools, [], () => onStep && onStep('ย่อบริบทเครื่องมือที่ทำไปแล้วอัตโนมัติ · ไฟล์และโค้ดเดิมยังอยู่ครบ')), tools, onDelta, run);
+    let round;
+    run.turnController = new AbortController();
+    try { round = await streamRound(trimMessages(msgs, tools, [], () => onStep && onStep('ย่อบริบทเครื่องมือที่ทำไปแล้วอัตโนมัติ · ไฟล์และโค้ดเดิมยังอยู่ครบ')), tools, onDelta, run); }
+    catch (e) { if (run.steers.length && !run.signal.aborted) { onDelta?.(null); continue; } throw e; }
+    finally { run.turnController = null; }
     const m = round.message; totalTokens += round.usage || 0;
     msgs.push(m);
     if (m.content && m.tool_calls && m.tool_calls.length) { onStep && onStep('💭 ' + m.content); onDelta && onDelta(null); } // เหตุผลกลางทาง → เก็บใน log + ล้าง stream (ไม่ใช่คำตอบสุดท้าย)
-    if (!m.tool_calls || !m.tool_calls.length) return { reply: m.content || (round.finish === 'length' ? 'ถึงขีดจำกัด token ของคำตอบ กรุณาลดระดับการคิดหรือแบ่งคำถามให้สั้นลง' : '(ไม่มีข้อความ)'), assistantMessage: m, actions: log.items, truncated: false, tokens: totalTokens };
+    if (!m.tool_calls || !m.tool_calls.length) { if (run.steers.length) { onDelta?.(null); continue; } return { reply: m.content || (round.finish === 'length' ? 'ถึงขีดจำกัด token ของคำตอบ กรุณาลดระดับการคิดหรือแบ่งคำถามให้สั้นลง' : '(ไม่มีข้อความ)'), assistantMessage: m, actions: log.items, truncated: false, tokens: totalTokens }; }
     for (const tc of m.tool_calls) {
       run.signal.throwIfAborted();
+      if (run.steers.length) { msgs.push({ role: 'tool', tool_call_id: tc.id, content: 'ยังไม่ได้ทำคำสั่งนี้ เพราะผู้ใช้ส่งคำแก้ไขระหว่างทำงาน' }); continue; }
       const sig = tc.function.name + ':' + tc.function.arguments;
       let out, pArgs;
       try { pArgs = JSON.parse(tc.function.arguments || '{}'); }
@@ -450,7 +457,7 @@ async function runTask(t) {
   const owner = loadUsers().find(u => u.id === t.owner);
   if (!owner || owner.status !== 'approved' || !KEY) throw new Error('เจ้าของงานไม่ได้รับอนุมัติหรือไม่มี API key');
   const selection = modelSelection(t.model, t.reasoningEffort);
-  const run = beginRun(owner.id, 'schedule'); run.selection = selection;
+  const run = beginRun(owner.id, 'schedule', undefined, 'schedule:' + t.id); run.selection = selection;
   const isAdmin = owner.role === 'admin';
   const root = isAdmin ? (t.root || DEFAULT_ROOT) : path.join(DIR, 'workspaces', t.owner || 'anon');
   if (!isAdmin) fs.mkdirSync(root, { recursive: true });
@@ -461,7 +468,7 @@ async function runTask(t) {
     db.putSession({ id: sid, owner: t.owner, title: '[⏰] ' + t.prompt.slice(0, 50), messages: [{ role: 'user', content: t.prompt }, { role: 'assistant', content: out.reply }], root, updated: new Date().toISOString() });
     t.lastRun = new Date().toISOString(); t.lastStatus = '✅ สำเร็จ';
   } catch (e) { t.lastRun = new Date().toISOString(); t.lastStatus = '❌ ' + String(e.message || e).slice(0, 80); }
-  finally { activeRuns.delete(owner.id); }
+  finally { activeRuns.delete(run.key); }
 }
 async function runSched(id) { const a = loadSched(); const t = a.find(x => x.id === id); if (t) { await runTask(t); saveSched(a); } }
 let schedBusy = false;
@@ -658,11 +665,21 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/models' && req.method === 'GET') return J(res, 200, { models: MODEL_CHOICES, efforts: EFFORT_CHOICES, defaults: DEFAULT_MODEL });
     if (p === '/api/root' && req.method === 'GET') return J(res, 200, { root: me.role === 'admin' ? DEFAULT_ROOT : path.join(DIR, 'workspaces', me.id), hasKey: !!KEY }); // ค่าเริ่มต้น (แต่ละ session เลือกเอง)
     if (p === '/api/browse') {
-      if (me.role !== 'admin') return J(res, 403, { error: 'admin เท่านั้น' });
-      const abs = path.resolve(u.searchParams.get('path') || DEFAULT_ROOT);
-      if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) return J(res, 400, { error: 'ไม่พบโฟลเดอร์' });
-      const dirs = fs.readdirSync(abs, { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('.')).map(d => d.name).sort();
-      return J(res, 200, { path: abs, parent: path.dirname(abs), dirs });
+      if (me.role !== 'admin') return J(res,403,{error:'admin เท่านั้น'});
+      const b=req.method==='POST'?JSON.parse(await readBody(req)||'{}'):{};
+      const requested=String(b.path||u.searchParams.get('path')||DEFAULT_ROOT).replace(/^~(?=\/|$)/,os.homedir());
+      let abs=path.resolve(requested);
+      try {
+        abs=await fs.promises.realpath(abs);if(!(await fs.promises.stat(abs)).isDirectory())throw Error('not a directory');
+        if(req.method==='POST'){
+          if(typeof b.name!=='string'||!b.name.trim()||b.name.length>100||/[\/\\\x00]/.test(b.name)||['.','..'].includes(b.name.trim()))return J(res,400,{error:'ชื่อโฟลเดอร์ไม่ถูกต้อง'});
+          const target=path.join(abs,b.name.trim());await fs.promises.mkdir(target);return J(res,200,{path:target});
+        }
+        const entries=await fs.promises.readdir(abs,{withFileTypes:true});const dirs=[];
+        for(const d of entries){if(d.name.startsWith('.'))continue;let directory=d.isDirectory();if(d.isSymbolicLink())try{directory=(await fs.promises.stat(path.join(abs,d.name))).isDirectory();}catch{}if(directory)dirs.push(d.name);}
+        dirs.sort((a,b)=>a.localeCompare(b,'th'));
+        return J(res,200,{path:abs,parent:path.dirname(abs),dirs,shortcuts:[{name:'โฟลเดอร์ส่วนตัว',path:os.homedir()},{name:'พื้นที่แอป',path:DEFAULT_ROOT},{name:'รากเซิร์ฟเวอร์',path:'/'}]});
+      } catch(e){return J(res,e.code==='EACCES'?403:400,{error:e.code==='EEXIST'?'มีโฟลเดอร์ชื่อนี้แล้ว':e.code==='EACCES'?'บัญชีเซิร์ฟเวอร์ไม่มีสิทธิ์เข้าถึงโฟลเดอร์นี้':'ไม่พบโฟลเดอร์หรือเปิดโฟลเดอร์ไม่ได้'});}
     }
     // Categories are stored on the account, including empty categories.
     const categoriesFor = () => [...new Set([...(me.categories || []), ...db.listSessions().filter(s => s.owner === me.id).map(s => s.category).filter(Boolean)])].sort((a, b) => a.localeCompare(b, 'th'));
@@ -749,8 +766,19 @@ const server = http.createServer(async (req, res) => {
       const t = { ...selection, id: 't' + Date.now(), owner: me.id, prompt: b.prompt || '', at: b.at || null, everyMin: Number(b.everyMin) || null, allowWrite: !!b.allowWrite, allowShell: !!b.allowShell, root: b.root || DEFAULT_ROOT, enabled: true, lastRun: null, lastStatus: 'รอ' };
       a.push(t); saveSched(a); return J(res, 200, { id: t.id });
     }
-    if ((m = p.match(/^\/api\/schedules\/([\w-]+)\/run$/)) && req.method === 'POST') { const t = loadSched().find(x => x.id === m[1]); if (!t || t.owner !== me.id) return J(res, 403, { error: 'เฉพาะเจ้าของงาน' }); if (activeRuns.has(me.id)) return J(res, 429, { error: 'มีงานกำลังทำอยู่' }); runSched(m[1]).catch(() => {}); return J(res, 200, { ok: true }); }
+    if ((m = p.match(/^\/api\/schedules\/([\w-]+)\/run$/)) && req.method === 'POST') { const t = loadSched().find(x => x.id === m[1]); if (!t || t.owner !== me.id) return J(res, 403, { error: 'เฉพาะเจ้าของงาน' }); if (activeRuns.has(me.id+':schedule:'+m[1])) return J(res, 429, { error: 'มีงานกำลังทำอยู่' }); runSched(m[1]).catch(() => {}); return J(res, 200, { ok: true }); }
     if ((m = p.match(/^\/api\/schedules\/([\w-]+)$/)) && req.method === 'DELETE') { const t = loadSched().find(x => x.id === m[1]); if (!t || t.owner !== me.id) return J(res, 403, { error: 'เฉพาะเจ้าของงาน' }); saveSched(loadSched().filter(x => x.id !== m[1])); return J(res, 200, { ok: true }); }
+    // Session-scoped live steering; only the account owning the running request can use it.
+    if ((m = p.match(/^\/api\/runs\/([\w-]+)\/steer$/)) && req.method === 'POST') {
+      const run = [...activeRuns.values()].find(x => x.id === m[1] && x.uid === me.id && x.source === 'chat');
+      if (!run || run.signal.aborted) return J(res,409,{error:'งานนี้จบแล้ว กรุณาส่งเป็นข้อความถัดไป'});
+      const b = JSON.parse(await readBody(req) || '{}');
+      if (typeof b.text !== 'string' || !b.text.trim() || b.text.length > 8000 || typeof b.id !== 'string' || !/^[\w-]{1,100}$/.test(b.id)) return J(res,400,{error:'คำแก้ไขต้องมีข้อความไม่เกิน 8000 ตัวอักษร'});
+      if (run.steerIds.has(b.id)) return J(res,200,{ok:true});
+      if (run.steers.length >= 20 || run.steerIds.size >= 100) return J(res,429,{error:'มีคำแก้ไขรอมากเกินไป'});
+      run.steerIds.add(b.id);run.steers.push({id:b.id,text:b.text.trim()});run.turnController?.abort();
+      return J(res,200,{ok:true});
+    }
     // ---- LLM proxy สำหรับ companion (loop รันในเครื่อง user, ขอ AI ผ่าน server + เมเตอร์) ----
     if (p === '/api/llm' && req.method === 'POST') {
       if (!KEY) return J(res, 400, { error: 'no key on server' });
@@ -758,19 +786,21 @@ const server = http.createServer(async (req, res) => {
       const b = JSON.parse(await readBody(req) || '{}');
       validMessages(b.messages);
       const selection = modelSelection(b.model, b.reasoningEffort);
+      if(b.sessionId!=null&&(typeof b.sessionId!=='string'||!/^[\w-]{1,100}$/.test(b.sessionId)))return J(res,400,{error:'sessionId ไม่ถูกต้อง'});
+      if(b.sessionId){const rec=db.getSession(b.sessionId);if(!rec||!canEditS(rec))return J(res,403,{error:'ไม่มีสิทธิ์ใช้แชตนี้'});}
       const controller = new AbortController();
-      const run = beginRun(me.id, 'companion', controller.signal);run.selection=selection;
+      const run = beginRun(me.id, 'companion', controller.signal, b.sessionId || '');run.selection=selection;
       const disconnected = () => { if (!res.writableEnded) controller.abort(); }; res.on('close', disconnected);
       try {
         let contextCompacted = false;
         const jr = await metered(run, { model: DEFAULT_MODEL.model, messages: trimMessages(b.messages, b.tools, [], () => { contextCompacted = true; }), tools: b.tools, tool_choice: b.tools ? 'auto' : undefined }, async (r, recordUsage) => { const j = await r.json(); recordUsage(j.usage?.total_tokens); if(j.choices?.[0]?.finish_reason==='length'&&!j.choices[0].message.content&&!j.choices[0].message.tool_calls?.length)j.choices[0].message.content='ถึงขีดจำกัด token ของคำตอบ กรุณาลดระดับการคิดหรือแบ่งคำถามให้สั้นลง';return j; });
         return J(res, 200, { message: jr.choices[0].message, tokens: run.spent, used: me.used || 0, quota: me.quota, contextCompacted });
-      } finally { activeRuns.delete(me.id); res.off('close', disconnected); }
+      } finally { activeRuns.delete(run.key); res.off('close', disconnected); }
 
     }
     // ---- chat (เว็บ: loop ฝั่ง server) ----
     if (p === '/api/chat' && req.method === 'POST') {
-      const { messages, allowWrite, allowShell, root, agentId, model, reasoningEffort } = JSON.parse(await readBody(req) || '{}');
+      const { messages, allowWrite, allowShell, root, agentId, model, reasoningEffort, sessionId } = JSON.parse(await readBody(req) || '{}');
       const _ag = agentId && (me.agents || []).find(a => a.id === agentId); const agentInstr = _ag ? _ag.instructions : '';
       if (!KEY) return J(res, 400, { error: 'ยังไม่ได้ตั้ง DEEPSEEK_API_KEY ใน .env' });
       if (me.quota > 0 && me.used >= me.quota) return J(res, 403, { error: 'ใช้ token ครบโควตาแล้ว (' + me.used + '/' + me.quota + ') — ติดต่อ admin' });
@@ -783,10 +813,14 @@ const server = http.createServer(async (req, res) => {
       const useRoot = isAdmin
         ? ((root && fs.existsSync(root) && fs.statSync(root).isDirectory()) ? path.resolve(root) : DEFAULT_ROOT)
         : (fs.mkdirSync(path.join(DIR, 'workspaces', me.id), { recursive: true }), path.join(DIR, 'workspaces', me.id));
+      if(sessionId!=null&&(typeof sessionId!=='string'||!/^[\w-]{1,100}$/.test(sessionId)))return J(res,400,{error:'sessionId ไม่ถูกต้อง'});
+      if(sessionId){const rec=db.getSession(sessionId);if(!rec||!canEditS(rec))return J(res,403,{error:'ไม่มีสิทธิ์ใช้แชตนี้'});}
       const controller = new AbortController();
-      const run = beginRun(me.id, 'chat', controller.signal);run.selection=selection;
+      const run = beginRun(me.id, 'chat', controller.signal, sessionId || '');run.selection=selection;
       const disconnected = () => { if (!res.writableEnded) controller.abort(); }; res.on('close', disconnected);
       res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' });
+      res.write(JSON.stringify({type:'start',runId:run.id})+'\n');
+      run.onSteer=item=>res.write(JSON.stringify({type:'steering-applied',...item})+'\n');
       const heartbeat = setInterval(() => { if (!res.destroyed) res.write(JSON.stringify({ type: 'heartbeat' }) + '\n'); }, 15000);
       try {
         const out = await chat(messages || [], aw, ash, step => res.write(JSON.stringify({ type: 'step', text: step }) + '\n'), useRoot, msg => res.write(JSON.stringify({ type: 'notify', text: msg }) + '\n'), me.ext || {}, isAdmin, me.id, agentInstr, chunk => { if (!res.destroyed) res.write(JSON.stringify({ type: 'delta', text: chunk }) + '\n'); }, run);
@@ -794,7 +828,7 @@ const server = http.createServer(async (req, res) => {
         out.used = me.used || 0; out.quota = me.quota;
         res.write(JSON.stringify({ type: 'done', ...out }) + '\n');
       } catch (e) { res.write(JSON.stringify({ type: 'error', error: String(e.message || e), code: e.code, used: me.used || 0, quota: me.quota }) + '\n'); }
-      finally { clearInterval(heartbeat); activeRuns.delete(me.id); res.off('close', disconnected); }
+      finally { clearInterval(heartbeat); activeRuns.delete(run.key); res.off('close', disconnected); }
       return res.end();
     }
     // ---- static ----

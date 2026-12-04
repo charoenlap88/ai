@@ -25,7 +25,7 @@ Default spending controls (configured in the server environment):
 | MAX_CONTEXT_BYTES | 40000 |
 | DAILY_TOKEN_LIMIT | 250000 per account |
 | GLOBAL_DAILY_TOKEN_LIMIT | 1000000 across positive-quota accounts |
-| MAX_CONCURRENT_RUNS | 2 across accounts; one per account |
+| MAX_CONCURRENT_RUNS | 2 across accounts; one per chat |
 | LLM_TIMEOUT_MS | 120000 per provider call, not total job duration |
 
 An explicit account quota of `0` exempts that account from every application token
@@ -119,7 +119,7 @@ concurrency, context and output limits still apply to every selection.
 ## Long-running chat activity
 
 Cloud and local work show an animated activity dot while generation/tool execution
-is active. It stops on completion, error, cancellation or navigation; reduced-motion
+is active, including in the sidebar while viewing another chat. It stops on completion, error or cancellation; reduced-motion
 preferences use a static dot. Cloud jobs send 15-second stream heartbeats and have
 no fixed two-minute total job deadline. MAX_ROUNDS=0 removes the arbitrary round
 limit; a positive explicit value still caps cloud/scheduled jobs. Local jobs continue
@@ -127,3 +127,20 @@ until completion or cancellation. Spending controls apply to positive-quota acco
 tool failures still stop failed work for all accounts. Successful status polling does not trigger the
 repeated-failure guard. Workspace write_file supports append=true so large files can
 be written in small complete chunks instead of truncated shell commands.
+
+## Independent chats and messages during work
+
+Switching chats detaches the view without cancelling its request. Each running chat
+keeps its own transcript, directory, permissions, queue and cancel controller. Send
+and Stop are separate icon buttons; Stop only cancels the selected chat. The app/page
+must remain open: reload, logout or closing it disconnects and cancels its requests.
+Queued messages run after the current task. Live corrections interrupt the current
+model response and are applied before the next tool; completed actions are not undone.
+Pending messages remain available after an error or Stop until the page closes.
+Local shell commands are serialized because the desktop command bridge has one process.
+
+Administrators can browse any server directory readable by the service account,
+enter an absolute path or ~/path, follow breadcrumbs, search subfolders and explicitly
+create a directory. Selection is not restricted to the application directory. Permission
+errors are shown without changing the chosen workspace. Desktop local selection uses
+the OS chooser and retains its existing authorization boundary.

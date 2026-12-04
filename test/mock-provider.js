@@ -15,7 +15,7 @@ globalThis.fetch = async (url, options) => {
     if (options.signal.aborted) abort();
   });
   if (text === 'provider-error' || (text === 'later-error' && p.messages.some(m => m.role === 'tool'))) return new Response('{}', { status: 503 });
-  if (text === 'slow') {
+  if (text === 'slow' || text === 'steer-slow') {
     await new Promise((resolve, reject) => {
       const timer = setTimeout(resolve, 5000);
       options.signal.addEventListener('abort', () => { clearTimeout(timer); record('abort'); reject(options.signal.reason); }, { once: true });
