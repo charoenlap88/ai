@@ -8,6 +8,7 @@ import { once } from 'node:events';
 import { scryptSync } from 'node:crypto';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { compactMessages } from '../request-context.js';
 import { agentPolicy } from '../agent-workflow.js';
 import { publicFile, trimMessages } from '../services/security.js';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -32,7 +33,7 @@ test('context trims complete older turns and rejects an oversized latest turn', 
 
 test('real HTTP routes: secret protection, token migration, usage, cancellation, budgets and ownership', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-server-'));
-  for (const name of ['server.js', 'package.json', 'index.html', 'api-response.js', 'agent-workflow.js', 'chat-runtime.js', 'app.css', 'AGENT_RULES.md', 'services']) fs.cpSync(path.join(root, name), path.join(dir, name), { recursive: true });
+  for (const name of ['server.js', 'package.json', 'index.html', 'api-response.js', 'agent-workflow.js', 'request-context.js', 'chat-runtime.js', 'app.css', 'AGENT_RULES.md', 'services']) fs.cpSync(path.join(root, name), path.join(dir, name), { recursive: true });
   fs.mkdirSync(path.join(dir,'companion'));for(const name of ['browser-tools.js','package.json'])fs.copyFileSync(path.join(root,'companion',name),path.join(dir,'companion',name));
   fs.writeFileSync(path.join(dir, '.env'), 'DEEPSEEK_API_KEY=not-a-real-key');
   const port = 22000 + Math.floor(Math.random() * 10000), log = path.join(dir, 'mock.log'); fs.writeFileSync(log, '');
@@ -151,6 +152,14 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
       const c=new AbortController(),request=req('/api/llm',{messages:[{role:'user',content:'slow'}]},token,c.signal);await waitFor(()=>fs.readFileSync(log,'utf8').includes('\"text\":\"slow\"'));
       const state=await (await req('/api/internal/deploy',{drain:true},key)).json();assert.equal(state.draining,true);assert.equal(state.active,1);const before=fs.readFileSync(log,'utf8');const blocked=await req('/api/llm',{messages:[{role:'user',content:'blocked by drain'}]},token);assert.equal(blocked.status,503);assert.equal((await blocked.json()).code,'SERVER_UPDATING');assert.equal(fs.readFileSync(log,'utf8'),before);
       c.abort();await request.catch(()=>{});await waitFor(async()=>(await (await req('/api/internal/deploy',undefined,key)).json()).active===0);assert.equal((await (await req('/api/internal/deploy',{drain:false},key)).json()).draining,false);
+    });
+    await t.test('desktop packs accumulated tool history before the HTTP body limit',async()=>{
+      assert.equal((await req('/request-context.js')).status,200);
+      const messages=[{role:'system',content:agentPolicy(fs.readFileSync(path.join(root,'AGENT_RULES.md'),'utf8'))},{role:'user',content:'transport-compaction'}];
+      for(let i=0;i<25;i++)messages.push({role:'assistant',content:null,reasoning_content:'thinking '.repeat(1000),tool_calls:[{id:'read'+i,type:'function',function:{name:'read_file',arguments:'{"path":"client.js"}'}}]},{role:'tool',tool_call_id:'read'+i,content:'source '.repeat(5000)});
+      const before=fs.readFileSync(log,'utf8');assert.equal((await req('/api/llm',{messages},token)).status,413);assert.equal(fs.readFileSync(log,'utf8'),before);
+      const r=await req('/api/llm',{messages:compactMessages(messages)},token);assert.equal(r.status,200);assert.ok((await r.json()).message.content);
+      const call=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse).find(c=>c.text==='transport-compaction');assert.ok(call);assert.ok(call.contextBytes<=40000);assert.ok(call.hasEngineeringPolicy);assert.ok(call.hasCheckpoint);
     });
     await t.test('project rules and progress are loaded, checkpointed and resumed without restarting files',async()=>{
       const folder=path.join(dir,'workflow-fixture');fs.mkdirSync(folder);fs.writeFileSync(path.join(folder,'AGENTS.md'),'PROJECT_RULE_FIXTURE: preserve successful chunks');

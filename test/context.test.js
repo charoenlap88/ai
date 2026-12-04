@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { compactMessages } from '../request-context.js';
 import { trimMessages, limits } from '../services/security.js';
 
 const tools = [{ type: 'function', function: { name: 'write_file', description: 'write', parameters: { type: 'object' } } }];
@@ -42,4 +43,14 @@ test('small exchanges preserve complete reasoning; oversized prompts still fail 
   const messages = [{ role: 'user', content: 'small' }, ...exchange('small', 1)];
   assert.deepEqual(trimMessages(messages, tools), messages);
   assert.throws(() => trimMessages([{ role: 'user', content: 'ไทย'.repeat(limits.contextBytes) }], tools), e => e.status === 413 && e.code === 'CONTEXT_LIMIT');
+});
+
+test('desktop compacts a 25-round request before HTTP transport without modifying its transcript',()=>{
+ const messages=[{role:'system',content:'Keep project rules intact'},{role:'user',workspaceContext:true,content:'[LAPAI_WORKSPACE_CONTEXT] Resume the existing files'},{role:'user',content:'ตรวจและแก้ UI ต่อจากจุดเดิม'}];
+ for(let i=0;i<25;i++)messages.push({role:'assistant',content:null,reasoning_content:'analysis '.repeat(1200),tool_calls:[{id:'read'+i,type:'function',function:{name:'read_file',arguments:JSON.stringify({path:'public/client.js'})}}]},{role:'tool',tool_call_id:'read'+i,content:'source text '.repeat(3000)});
+ const original=structuredClone(messages);assert.ok(Buffer.byteLength(JSON.stringify({messages,tools}))>512*1024);
+ const packed=compactMessages(messages,tools);assert.ok(Buffer.byteLength(JSON.stringify({messages:packed,tools}))<=limits.contextBytes);
+ assert.deepEqual(messages,original);assert.deepEqual(packed,trimMessages(messages,tools));
+ assert.equal(packed[0].content,'Keep project rules intact');assert.ok(packed.some(m=>m.content?.includes('Resume the existing files')));assert.ok(packed.some(m=>m.content==='ตรวจและแก้ UI ต่อจากจุดเดิม'));
+ assert.ok(packed.some(m=>m.content?.startsWith('[LAPAI_CONTEXT_CHECKPOINT]')));
 });

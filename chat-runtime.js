@@ -42,6 +42,10 @@ async function submitChatMessage(){
 function waitForRun(run,ms){return new Promise((resolve,reject)=>{const abort=()=>{clearTimeout(timer);reject(run.controller.signal.reason);};const timer=setTimeout(()=>{run.controller.signal.removeEventListener('abort',abort);resolve();},ms);run.controller.signal.addEventListener('abort',abort,{once:true});if(run.controller.signal.aborted)abort();});}
 function stopSessionRun(){const run=currentRun();if(!run?.active)return;run.stopped=true;run.controller.abort();window.desktop?.browser?.('',run.id,{action:'close'}).catch(()=>{});if(run.commandActive)window.desktop?.cancelCommand?.().catch(()=>{});stopSpeak();}
 function runModelHistory(run){const starts=run.messages.map((m,i)=>m.role==='user'&&!m.workspaceContext?i:-1).filter(i=>i>=0),start=starts[Math.max(0,starts.length-8)]||0;return [...run.messages.slice(0,start).filter(m=>m.role==='system').slice(-1),...run.messages.filter(m=>m.workspaceContext),...run.messages.slice(start).filter(m=>!m.workspaceContext)].map(({steerId,...message})=>message);}
+async function modelRequestHistory(run,tools,contextLimits){
+  const {compactMessages}=await import('/request-context.js');
+  return compactMessages(runModelHistory(run),tools,[],()=>runStep(run,'ย่อประวัติเครื่องมือก่อนส่ง · ไฟล์และประวัติแชตเดิมอยู่ครบ'),contextLimits);
+}
 function appliedSteering(run,item){if(run.messages.some(m=>m.steerId===item.id))return;run.messages.push({role:'user',content:item.text,steerId:item.id});run.steering=run.steering.filter(x=>x.id!==item.id);run.streamEl=null;runStep(run,'รับคำแก้ไขแล้ว: '+item.text);if(visibleRun(run))showRun(run);}
 function flushCloudSteering(run){
   if(!run.serverRunId)return Promise.resolve();if(run.flushPromise)return run.flushPromise;
@@ -55,7 +59,7 @@ function flushCloudSteering(run){
 
 async function cloudSessionTurn(run){
   let result=null;run.serverRunId=null;
-  let response;for(;;){response=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...run.prefs,sessionId:run.id,clientBrowser:!!window.desktop?.browser,messages:runModelHistory(run),allowWrite:run.allowWrite,allowShell:run.allowShell,agentId:run.agentId}),signal:run.controller.signal});if(response.status!==429){if(response.status!==503)break;const update=await readApiResponse(response);if(update.code!=='SERVER_UPDATING')throw Error(update.error||'ระบบไม่พร้อม');}runStep(run,'รอคิวงานบนเซิร์ฟเวอร์…');await waitForRun(run,500);}
+  let response;for(;;){response=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...run.prefs,sessionId:run.id,clientBrowser:!!window.desktop?.browser,messages:await modelRequestHistory(run),allowWrite:run.allowWrite,allowShell:run.allowShell,agentId:run.agentId}),signal:run.controller.signal});if(response.status!==429){if(response.status!==503)break;const update=await readApiResponse(response);if(update.code!=='SERVER_UPDATING')throw Error(update.error||'ระบบไม่พร้อม');}runStep(run,'รอคิวงานบนเซิร์ฟเวอร์…');await waitForRun(run,500);}
   if(!response.ok)throw Error((await readApiResponse(response)).error||'ส่งข้อความไม่สำเร็จ');
   const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
   for(;;){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});let end;
@@ -89,7 +93,7 @@ async function localSessionTurn(run){
   for(let round=1;;round++){
     run.controller.signal.throwIfAborted();for(const item of [...run.steering])appliedSteering(run,item);
     workspaceContext.content=run.progress.context();runStep(run,'กำลังคิด… รอบ '+round);run.roundController=new AbortController();let data;
-    try{const r=await fetch('/api/llm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...run.prefs,sessionId:run.id,messages:runModelHistory(run),tools}),signal:AbortSignal.any([run.controller.signal,run.roundController.signal])});data=await readApiResponse(r);if(r.status===429||(r.status===503&&data.code==='SERVER_UPDATING')){runStep(run,'รอคิวโมเดล…');await waitForRun(run,200);continue;}if(!r.ok||data.error)throw Error(data.error||'เรียก AI ไม่สำเร็จ');}
+    try{const r=await fetch('/api/llm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...run.prefs,sessionId:run.id,messages:await modelRequestHistory(run,tools,policy.contextLimits),tools}),signal:AbortSignal.any([run.controller.signal,run.roundController.signal])});data=await readApiResponse(r);if(r.status===429||(r.status===503&&data.code==='SERVER_UPDATING')){runStep(run,'รอคิวโมเดล…');await waitForRun(run,200);continue;}if(!r.ok||data.error)throw Error(data.error||'เรียก AI ไม่สำเร็จ');}
     catch(e){if(run.steering.length&&!run.controller.signal.aborted)continue;throw e;}
     finally{run.roundController=null;}
     if(data.used!=null&&me){me.used=data.used;renderUser();}

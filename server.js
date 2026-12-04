@@ -702,7 +702,7 @@ const server = http.createServer(async (req, res) => {
     }
     // ---- โฟลเดอร์ ----
     if (p === '/api/browser-tool' && req.method==='GET') return J(res,200,{tool:BROWSER_TOOL});
-    if (p === '/api/agent-policy' && req.method==='GET') return J(res,200,{version:POLICY_VERSION,rules:agentPolicy(AGENT_RULES)});
+    if (p === '/api/agent-policy' && req.method==='GET') return J(res,200,{version:POLICY_VERSION,rules:agentPolicy(AGENT_RULES),contextLimits:{contextBytes:limits.contextBytes,toolChars:limits.toolChars}});
     if (p === '/api/models' && req.method === 'GET') return J(res, 200, { models: MODEL_CHOICES, efforts: EFFORT_CHOICES, defaults: DEFAULT_MODEL });
     if (p === '/api/root' && req.method === 'GET') return J(res, 200, { root: me.role === 'admin' ? DEFAULT_ROOT : path.join(DIR, 'workspaces', me.id), hasKey: !!KEY }); // ค่าเริ่มต้น (แต่ละ session เลือกเอง)
     if (p === '/api/browse') {
