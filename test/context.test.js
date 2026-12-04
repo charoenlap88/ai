@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compactMessages } from '../request-context.js';
+import { compactMessages, validMessages } from '../request-context.js';
 import { trimMessages, limits } from '../services/security.js';
 
 const tools = [{ type: 'function', function: { name: 'write_file', description: 'write', parameters: { type: 'object' } } }];
@@ -53,4 +53,24 @@ test('desktop compacts a 25-round request before HTTP transport without modifyin
  assert.deepEqual(messages,original);assert.deepEqual(packed,trimMessages(messages,tools));
  assert.equal(packed[0].content,'Keep project rules intact');assert.ok(packed.some(m=>m.content?.includes('Resume the existing files')));assert.ok(packed.some(m=>m.content==='ตรวจและแก้ UI ต่อจากจุดเดิม'));
  assert.ok(packed.some(m=>m.content?.startsWith('[LAPAI_CONTEXT_CHECKPOINT]')));
+});
+
+const longHistory = rounds => {
+ const messages=[{role:'system',content:'preserve rules'},{role:'user',workspaceContext:true,content:'[LAPAI_WORKSPACE_CONTEXT] resume saved files'},{role:'user',content:'Continue the UI task'}];
+ for(let i=0;i<rounds;i++){
+  const calls=Array.from({length:10},(_,j)=>({id:'r'+i+'t'+j,type:'function',function:{name:'read_file',arguments:'{"path":"x"}'}}));
+  messages.push({role:'assistant',content:null,reasoning_content:'retained reasoning '+i,tool_calls:calls},...calls.map(c=>({role:'tool',tool_call_id:c.id,content:'ok'})));
+ }
+ return messages;
+};
+test('50 rounds with multiple tools compact past 500 saved messages while preserving the latest complete exchange',()=>{
+ const history=longHistory(50),original=structuredClone(history),last=history.slice(-11);
+ assert.equal(history.length,553);const packed=compactMessages(history,[],[],undefined,{contextBytes:100000,toolChars:6000});
+ assert.ok(packed.length<=500);validMessages(packed);assert.deepEqual(history,original);assert.deepEqual(packed.slice(-11),last);
+ assert.equal(packed[0].content,'preserve rules');assert.ok(packed.some(m=>m.content?.includes('resume saved files')));assert.ok(packed.some(m=>m.content==='Continue the UI task'));
+ for(let i=0;i<packed.length;i++)if(packed[i].tool_calls)assert.deepEqual(packed.slice(i+1,i+11).map(m=>m.tool_call_id),packed[i].tool_calls.map(c=>c.id));
+});
+test('a pending tool exchange remains intact after a history longer than 500 messages',()=>{
+ const history=longHistory(60),pending={role:'assistant',content:null,reasoning_content:'not executed',tool_calls:[{id:'pending',type:'function',function:{name:'write_file',arguments:'{"path":"x","content":"pending"}'}}]};history.push(pending);
+ const packed=compactMessages(history,[],[],undefined,{contextBytes:100000,toolChars:6000});assert.deepEqual(packed.at(-1),pending);assert.ok(packed.length<=500);assert.ok(!packed.some(m=>m.tool_call_id==='pending'));
 });

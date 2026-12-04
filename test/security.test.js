@@ -161,6 +161,13 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
       const r=await req('/api/llm',{messages:compactMessages(messages)},token);assert.equal(r.status,200);assert.ok((await r.json()).message.content);
       const call=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse).find(c=>c.text==='transport-compaction');assert.ok(call);assert.ok(call.contextBytes<=40000);assert.ok(call.hasEngineeringPolicy);assert.ok(call.hasCheckpoint);
     });
+    await t.test('long desktop history is compacted by message count before provider validation',async()=>{
+      const messages=[{role:'user',content:'long-count-history'}];
+      for(let i=0;i<60;i++){const calls=Array.from({length:10},(_,j)=>({id:'r'+i+'t'+j,type:'function',function:{name:'read_file',arguments:'{"path":"x"}'}}));messages.push({role:'assistant',content:null,tool_calls:calls},...calls.map(c=>({role:'tool',tool_call_id:c.id,content:'ok'})));}
+      const original=JSON.stringify(messages),before=fs.readFileSync(log,'utf8');const raw=await req('/api/llm',{messages},token);assert.equal(raw.status,413);assert.equal((await raw.json()).code,'MESSAGE_COUNT_LIMIT');assert.equal(fs.readFileSync(log,'utf8'),before);
+      const packed=compactMessages(messages);assert.ok(packed.length<=500);const response=await req('/api/llm',{messages:packed},token);assert.equal(response.status,200);assert.ok((await response.json()).message.content);assert.equal(JSON.stringify(messages),original);
+      const malformed=await req('/api/llm',{messages:[{role:'user',content:{invalid:true}}]},token);assert.equal(malformed.status,400);
+    });
     await t.test('project rules and progress are loaded, checkpointed and resumed without restarting files',async()=>{
       const folder=path.join(dir,'workflow-fixture');fs.mkdirSync(folder);fs.writeFileSync(path.join(folder,'AGENTS.md'),'PROJECT_RULE_FIXTURE: preserve successful chunks');
       const id=(await (await req('/api/sessions',{title:'workflow',messages:[],root:folder},token)).json()).id;
