@@ -81,6 +81,7 @@ function createWindow() {
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.js') }, // Async IPC keeps the sandboxed renderer responsive.
   });
   win.once('ready-to-show', () => { win.show(); });
+  win.webContents.on('did-start-navigation',(_event,_url,_inPlace,isMainFrame)=>{if(isMainFrame)testBrowser.closeAll();});
   win.loadURL(SERVER); // ล้าง cache ก่อนโหลด → ได้ UI เว็บล่าสุดเสมอ (กันหน้าเก่าค้าง)
   win.webContents.on('did-fail-load', (e, code, desc) => { if (code !== -3) win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<body style="font-family:sans-serif;background:#0f1117;color:#e6e8ef;text-align:center;padding-top:80px"><h2>เชื่อมต่อ ' + SERVER + ' ไม่ได้</h2><p>' + desc + '</p><p>ตรวจอินเทอร์เน็ตแล้วเปิดโปรแกรมใหม่</p></body>')); });
   // เปิดลิงก์ภายนอก (target=_blank) ในเบราว์เซอร์ระบบ ไม่ใช่ในแอป

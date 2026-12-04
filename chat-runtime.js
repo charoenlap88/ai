@@ -40,7 +40,7 @@ async function submitChatMessage(){
   run.queue.push(item);processSessionRun(run);
 }
 function waitForRun(run,ms){return new Promise((resolve,reject)=>{const abort=()=>{clearTimeout(timer);reject(run.controller.signal.reason);};const timer=setTimeout(()=>{run.controller.signal.removeEventListener('abort',abort);resolve();},ms);run.controller.signal.addEventListener('abort',abort,{once:true});if(run.controller.signal.aborted)abort();});}
-function stopSessionRun(){const run=currentRun();if(!run?.active)return;run.stopped=true;run.controller.abort();if(run.commandActive)window.desktop?.cancelCommand?.().catch(()=>{});stopSpeak();}
+function stopSessionRun(){const run=currentRun();if(!run?.active)return;run.stopped=true;run.controller.abort();window.desktop?.browser?.('',run.id,{action:'close'}).catch(()=>{});if(run.commandActive)window.desktop?.cancelCommand?.().catch(()=>{});stopSpeak();}
 function runModelHistory(run){const starts=run.messages.map((m,i)=>m.role==='user'&&!m.workspaceContext?i:-1).filter(i=>i>=0),start=starts[Math.max(0,starts.length-8)]||0;return [...run.messages.slice(0,start).filter(m=>m.role==='system').slice(-1),...run.messages.filter(m=>m.workspaceContext),...run.messages.slice(start).filter(m=>!m.workspaceContext)].map(({steerId,...message})=>message);}
 function appliedSteering(run,item){if(run.messages.some(m=>m.steerId===item.id))return;run.messages.push({role:'user',content:item.text,steerId:item.id});run.steering=run.steering.filter(x=>x.id!==item.id);run.streamEl=null;runStep(run,'รับคำแก้ไขแล้ว: '+item.text);if(visibleRun(run))showRun(run);}
 function flushCloudSteering(run){
@@ -55,13 +55,13 @@ function flushCloudSteering(run){
 
 async function cloudSessionTurn(run){
   let result=null;run.serverRunId=null;
-  let response;for(;;){response=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...run.prefs,sessionId:run.id,messages:runModelHistory(run),allowWrite:run.allowWrite,allowShell:run.allowShell,agentId:run.agentId}),signal:run.controller.signal});if(response.status!==429)break;runStep(run,'รอคิวงานบนเซิร์ฟเวอร์…');await waitForRun(run,500);}
+  let response;for(;;){response=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...run.prefs,sessionId:run.id,clientBrowser:!!window.desktop?.browser,messages:runModelHistory(run),allowWrite:run.allowWrite,allowShell:run.allowShell,agentId:run.agentId}),signal:run.controller.signal});if(response.status!==429)break;runStep(run,'รอคิวงานบนเซิร์ฟเวอร์…');await waitForRun(run,500);}
   if(!response.ok)throw Error((await response.json()).error||'ส่งข้อความไม่สำเร็จ');
   const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
   for(;;){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});let end;
     while((end=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,end).trim();buffer=buffer.slice(end+1);if(!line)continue;let event;try{event=JSON.parse(line);}catch{continue;}
       if(event.type==='start'){run.serverRunId=event.runId;flushCloudSteering(run);}
-      else if(event.type==='browser-preview'){if(/^\/userfiles\/[a-f0-9]{16}-ui-test\.png$/.test(event.src))appendBrowserPreview(run,event.src);}
+      else if(event.type==='browser-request')handleClientBrowserRequest(run,event).catch(()=>{});
       else if(event.type==='steering-applied')appliedSteering(run,event);
       else if(event.type==='step'||event.type==='notify')runStep(run,event.text);
       else if(event.type==='delta'){
@@ -115,7 +115,7 @@ async function processSessionRun(run){
     }
   }catch(e){run.error=true;for(const item of run.steering.splice(0))run.queue.push(item);settlePendingTools(run);runStep(run,run.controller.signal.aborted?'⏹ หยุดแล้ว · ข้อความในคิวยังเก็บไว้':'❌ '+e.message);try{await saveRun(run);}catch{} }
   finally{
-    if(run.prefs.workspaceMode==='local'&&window.desktop?.browser)await window.desktop.browser(run.prefs.root,run.id,{action:'close'}).catch(()=>{});
+    if(window.desktop?.browser)await window.desktop.browser(run.prefs.root,run.id,{action:'close'}).catch(()=>{});
     if(run.progress)await run.progress.finish(run.error?'interrupted; check actual files':'response completed; see verification');
     run.active=false;run.serverRunId=null;run.thinking.classList.remove('working');
     if(!run.error&&!run.queue.length)sessionRuns.delete(run.id);
@@ -126,3 +126,5 @@ async function processSessionRun(run){
 
 function appendBrowserPreview(run,src){const preview=document.createElement('div');preview.className='msg bot';const img=document.createElement('img');img.src=src;img.alt='ภาพทดสอบ UI';img.style.maxWidth='100%';preview.append(img);run.previews=run.previews||[];run.previews.push(preview);if(run.previews.length>4)run.previews.shift().remove();if(visibleRun(run))$('chat').append(preview);}
 async function localBrowserTool(run,args){const result=await window.desktop.browser(run.prefs.root,run.id,args);if(result.preview){appendBrowserPreview(run,result.preview);delete result.preview;}return JSON.stringify(result);}
+
+async function handleClientBrowserRequest(run,event){let result,error;try{if(!window.desktop?.browser)throw Error('ต้องใช้แอป LAPAI เพื่อเปิด browser ในเครื่อง');result=JSON.parse(await localBrowserTool(run,event.action));}catch(e){error=e.message;}if(run.controller.signal.aborted)return;await fetch('/api/runs/'+run.serverRunId+'/browser-results',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:event.id,result,error}),signal:run.controller.signal});}

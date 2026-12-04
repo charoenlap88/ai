@@ -23,7 +23,7 @@ import * as google from './services/google.js';
 import { MODEL_CHOICES, EFFORT_CHOICES, modelSelection, modelPayload } from './services/models.js';
 import { limits, configureLimits, trimMessages, publicFile, validMessages, accountLimits, tokenBudget, sharedDailyUsage } from './services/security.js';
 import { WorkspaceProgress, WORKFLOW_RULES, PROGRESS_TOOL } from './agent-workflow.js';
-import { BROWSER_TOOL, createServerBrowser } from './services/browser.js';
+import { BROWSER_TOOL, requestClientBrowser, respondClientBrowser, closeClientBrowser } from './services/browser.js';
 import { workspaceIO } from './services/workspace.js';
 import { writePromptLog } from './services/prompt-log.js';
 const EXTS = { jira, github, confluence, trello, telegram, line, discord, slack, notion, google }; // registry extensions
@@ -45,7 +45,6 @@ const DEFAULT_ROOT = path.resolve(process.env.PROJECT_ROOT || DIR); // ค่า
 const KEY = process.env.DEEPSEEK_API_KEY;
 const DEFAULT_MODEL = modelSelection();
 const PORT = process.env.PORT || 4040;
-const testBrowser = createServerBrowser(DIR);
 // เมลในลิสต์นี้ = admin + อนุมัติอัตโนมัติ (คั่นด้วย ,)
 const ADMIN_SET = new Set((process.env.ADMIN_EMAILS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean));
 const isAdminEmail = e => ADMIN_SET.has(String(e || '').toLowerCase());
@@ -410,7 +409,7 @@ async function chat(messages, allowWrite, allowShell, onStep, root, onNotify, ex
   root = root || DEFAULT_ROOT;
   const log = { items: [], push(x) { this.items.push(x); onStep && onStep(x); } }; // ส่ง step แบบ realtime
   let tools = [...TOOLS, PROGRESS_TOOL, ...TASK_TOOLS, ...MEM_TOOLS]; if (ext) for (const k of Object.keys(EXTS)) if (ext[k] && ext[k].enabled) tools = tools.concat(EXTS[k].TOOLS); // task + memory + extension
-  if(isAdmin)tools.push(BROWSER_TOOL);
+  if(run.clientBrowser)tools.push(BROWSER_TOOL);
   const msgs = [{ role: 'system', content: sysPrompt(root, isAdmin) }];
   if (agentInstr) msgs.push({ role: 'system', content: 'บทบาท/หน้าที่เฉพาะที่ผู้ใช้กำหนดให้คุณ (ยึดตามนี้เป็นหลัก):\n' + agentInstr });
   if (uid) { const _u = loadUsers().find(x => x.id === uid); const memText = ((_u && _u.memory) || []).map(m => '- ' + m.text).join('\n'); if (memText) msgs.push({ role: 'system', content: 'สิ่งที่คุณจำได้เกี่ยวกับผู้ใช้คนนี้ (ใช้ประกอบการตอบ ไม่ต้องพูดถึงถ้าไม่เกี่ยวข้อง):\n' + memText }); }
@@ -450,7 +449,7 @@ async function chat(messages, allowWrite, allowShell, onStep, root, onNotify, ex
         msgs.push({ role: 'tool', tool_call_id: tc.id, content: out });
         continue;
       }
-      try { out = tc.function.name==='browser' ? (isAdmin?JSON.stringify(await testBrowser.run(run.key,pArgs)):'ปฏิเสธ: browser บนเซิร์ฟเวอร์สำหรับ admin เท่านั้น') : tc.function.name==='update_progress' ? await progress.update(pArgs) : await runTool(tc.function.name, pArgs, allowWrite, allowShell, log, root, onNotify, ext, uid); await progress.record(tc.function.name,pArgs,out);if(tc.function.name==='update_progress')log.push('📝 อัปเดตแผนและความคืบหน้า');if(tc.function.name==='browser'){log.push('🌐 Browser · '+pArgs.action);try{const result=JSON.parse(out);if(result.screenshot)run.onBrowserPreview?.(result.screenshot);}catch{}} }
+      try { out = tc.function.name==='browser' ? JSON.stringify(await requestClientBrowser(run,pArgs)) : tc.function.name==='update_progress' ? await progress.update(pArgs) : await runTool(tc.function.name, pArgs, allowWrite, allowShell, log, root, onNotify, ext, uid); await progress.record(tc.function.name,pArgs,out);if(tc.function.name==='update_progress')log.push('📝 อัปเดตแผนและความคืบหน้า');if(tc.function.name==='browser'){log.push('🌐 Browser · '+pArgs.action);try{const result=JSON.parse(out);if(result.screenshot)run.onBrowserPreview?.(result.screenshot);}catch{}} }
       catch (e) { out = 'ERROR: ' + e.message; log.push('❌ ' + e.message); }
       // Repeated successful reads/status polls are legitimate in long-running work.
       const failed = /^(ERROR:|ปฏิเสธ:)/.test(String(out));
@@ -460,7 +459,7 @@ async function chat(messages, allowWrite, allowShell, onStep, root, onNotify, ex
     }
   }
   return { reply: 'หยุดที่ ' + MAX + ' รอบ (backstop กัน loop ไม่จบ)', actions: log.items, truncated: true, tokens: totalTokens };
-  } finally { await testBrowser.close(run.key); await progress.finish(completed?'response completed; see verification':run.signal.aborted?'stopped; resume from actual files':'interrupted; resume from actual files'); }
+  } finally { closeClientBrowser(run); await progress.finish(completed?'response completed; see verification':run.signal.aborted?'stopped; resume from actual files':'interrupted; resume from actual files'); }
 }
 
 // ---- Scheduler: รันงานตามเวลา ----
@@ -793,6 +792,12 @@ const server = http.createServer(async (req, res) => {
       run.steerIds.add(b.id);run.steers.push({id:b.id,text:b.text.trim()});run.turnController?.abort();
       return J(res,200,{ok:true});
     }
+    if ((m=p.match(/^\/api\/runs\/([\w-]+)\/browser-results$/)) && req.method==='POST'){
+      const run=[...activeRuns.values()].find(x=>x.id===m[1]&&x.uid===me.id&&x.source==='chat');if(!run||run.signal.aborted)return J(res,409,{error:'งานนี้จบแล้ว'});
+      const b=JSON.parse(await readBody(req)||'{}');if(typeof b.id!=='string'||(b.error!=null&&typeof b.error!=='string')||(!b.error&&(!b.result||typeof b.result!=='object'||Array.isArray(b.result))))return J(res,400,{error:'ผล browser ไม่ถูกต้อง'});
+      if(JSON.stringify(b).length>12000)return J(res,413,{error:'ผล browser ยาวเกินไป; ไม่ส่งข้อมูลภาพดิบ'});
+      if(!respondClientBrowser(run,b.id,b.result,b.error))return J(res,409,{error:'ไม่พบคำสั่ง browser ที่รอผล'});return J(res,200,{ok:true});
+    }
     // ---- LLM proxy สำหรับ companion (loop รันในเครื่อง user, ขอ AI ผ่าน server + เมเตอร์) ----
     if (p === '/api/llm' && req.method === 'POST') {
       if (!KEY) return J(res, 400, { error: 'no key on server' });
@@ -814,7 +819,7 @@ const server = http.createServer(async (req, res) => {
     }
     // ---- chat (เว็บ: loop ฝั่ง server) ----
     if (p === '/api/chat' && req.method === 'POST') {
-      const { messages, allowWrite, allowShell, root, agentId, model, reasoningEffort, sessionId } = JSON.parse(await readBody(req) || '{}');
+      const { messages, allowWrite, allowShell, root, agentId, model, reasoningEffort, sessionId, clientBrowser } = JSON.parse(await readBody(req) || '{}');
       const _ag = agentId && (me.agents || []).find(a => a.id === agentId); const agentInstr = _ag ? _ag.instructions : '';
       if (!KEY) return J(res, 400, { error: 'ยังไม่ได้ตั้ง DEEPSEEK_API_KEY ใน .env' });
       if (me.quota > 0 && me.used >= me.quota) return J(res, 403, { error: 'ใช้ token ครบโควตาแล้ว (' + me.used + '/' + me.quota + ') — ติดต่อ admin' });
@@ -830,11 +835,11 @@ const server = http.createServer(async (req, res) => {
       if(sessionId!=null&&(typeof sessionId!=='string'||!/^[\w-]{1,100}$/.test(sessionId)))return J(res,400,{error:'sessionId ไม่ถูกต้อง'});
       if(sessionId){const rec=db.getSession(sessionId);if(!rec||!canEditS(rec))return J(res,403,{error:'ไม่มีสิทธิ์ใช้แชตนี้'});}
       const controller = new AbortController();
-      const run = beginRun(me.id, 'chat', controller.signal, sessionId || '');run.selection=selection;
+      const run = beginRun(me.id, 'chat', controller.signal, sessionId || '');run.selection=selection;run.clientBrowser=clientBrowser===true;
       const disconnected = () => { if (!res.writableEnded) controller.abort(); }; res.on('close', disconnected);
       res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' });
       res.write(JSON.stringify({type:'start',runId:run.id})+'\n');
-      run.onBrowserPreview=src=>res.write(JSON.stringify({type:'browser-preview',src})+'\n');
+      run.onBrowserRequest=request=>res.write(JSON.stringify({type:'browser-request',...request})+'\n');
       run.onSteer=item=>res.write(JSON.stringify({type:'steering-applied',...item})+'\n');
       const heartbeat = setInterval(() => { if (!res.destroyed) res.write(JSON.stringify({ type: 'heartbeat' }) + '\n'); }, 15000);
       try {

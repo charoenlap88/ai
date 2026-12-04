@@ -6,7 +6,7 @@ let splitAttempt = 0;
 globalThis.fetch = async (url, options) => {
   if (String(url) !== 'https://api.deepseek.com/chat/completions') return original(url, options);
   const p = JSON.parse(options.body), text = p.messages.findLast(m => m.role === 'user')?.content || '';
-  const record = event => fs.appendFileSync(process.env.MOCK_LOG, JSON.stringify({ event, text, maxTokens: p.max_tokens, model:p.model, thinking:p.thinking?.type, effort:p.reasoning_effort, hasReasoning:p.messages.some(m=>m.reasoning_content), contextBytes:Buffer.byteLength(JSON.stringify({messages:p.messages,tools:p.tools})), hasWorkspace:p.messages.some(m=>m.workspaceContext===true||m.content?.startsWith('[LAPAI_WORKSPACE_CONTEXT]')), hasProjectRule:p.messages.some(m=>m.content?.includes('PROJECT_RULE_FIXTURE')), hasSavedPlan:p.messages.some(m=>m.content?.includes('append the second part')), hasCheckpoint:p.messages.some(m=>m.content?.startsWith('[LAPAI_CONTEXT_CHECKPOINT]')) }) + '\n');
+  const record = event => fs.appendFileSync(process.env.MOCK_LOG, JSON.stringify({ event, text, maxTokens: p.max_tokens, model:p.model, thinking:p.thinking?.type, effort:p.reasoning_effort, hasReasoning:p.messages.some(m=>m.reasoning_content), contextBytes:Buffer.byteLength(JSON.stringify({messages:p.messages,tools:p.tools})), hasBrowserTool:p.tools?.some(t=>t.function?.name==='browser')||false,hasWorkspace:p.messages.some(m=>m.workspaceContext===true||m.content?.startsWith('[LAPAI_WORKSPACE_CONTEXT]')), hasProjectRule:p.messages.some(m=>m.content?.includes('PROJECT_RULE_FIXTURE')), hasSavedPlan:p.messages.some(m=>m.content?.includes('append the second part')), hasCheckpoint:p.messages.some(m=>m.content?.startsWith('[LAPAI_CONTEXT_CHECKPOINT]')) }) + '\n');
   record('start');
   if (text === 'continuous-project') await new Promise((resolve, reject) => {
     const abort = () => { clearTimeout(timer); record('abort'); reject(options.signal.reason); };
@@ -25,6 +25,7 @@ globalThis.fetch = async (url, options) => {
   const m = text === 'later-error' || text === 'loop' || (text === 'reasoning-tool' && !p.messages.some(m=>m.role==='tool'))
     ? { role: 'assistant', content: null, tool_calls: [{ id: 't1', type: 'function', function: { name: 'notify', arguments: JSON.stringify({ message: 'step ' + p.messages.length }) } }] }
     : { role: 'assistant', content: 'สวัสดี' };
+  if(text==='client-browser-ui'&&!p.messages.some(m=>m.role==='tool')){m.content=null;m.tool_calls=[{id:'client-open',type:'function',function:{name:'browser',arguments:JSON.stringify({action:'open',url:'http://localhost:3000'})}}];}
   if(text==='workflow-project'){
     const call=(id,name,args)=>({id,type:'function',function:{name,arguments:JSON.stringify(args)}});
     const writes=p.messages.filter(m=>m.role==='tool'&&['wf-first','wf-append'].includes(m.tool_call_id)).length;

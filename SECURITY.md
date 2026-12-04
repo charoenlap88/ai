@@ -3,7 +3,7 @@
 Deployment builds and tests on the GitHub Actions runner. The deploy job downloads
 that artifact, copies it into the existing `~/ai` application directory and restarts
 `ai-agent` with PM2. No build, npm install or dependency compilation runs on the
-production host. The application uses Node.js 20.3+ and a pinned playwright-core runtime for UI tests. Browser binaries and required runtime libraries are prepared on GitHub, never downloaded or installed with npm on the host.
+production host. The server uses Node.js built-ins only (Node 20.3+). No browser runtime is installed or launched on the server.
 Runtime data and `.env` are excluded from rsync deletion.
 
 Only the HTML entry point, icons/manifest, installer downloads and generated
@@ -165,27 +165,26 @@ The 2500-character guidance is per tool argument, not a maximum project/file siz
 
 ## UI test browser
 
-Cloud browser tools are admin-only. A sandboxed Chromium headless shell opens lazily,
-with one active browser job, an idle timeout and cleanup on task completion/cancellation.
-Ubuntu's per-executable AppArmor userns profile is in ops/lapai-browser.apparmor; the
-Chromium sandbox remains enabled. Browser files/libraries are copied from the CI artifact.
-Server browser requests reject cloud metadata/private networks, allow loopback UI ports
-3000–9999 except the AI service at 4040, deny downloads/popups and isolate cookies from
-the application. Do not expose sensitive local services on those UI ports.
+Browser execution uses the client desktop app exclusively. Cloud chat sends bounded
+NDJSON browser requests and waits for authenticated, account-scoped results from that
+same client's Electron window. No Chromium/Playwright process, browser dependency,
+profile or screenshot runs on the server. Plain browser sessions without the desktop
+bridge do not advertise the tool. This works for both server and local file workspaces;
+localhost in a browser command always refers to the client computer.
 
-Desktop uses an isolated, sandboxed Electron window without preload or Node integration,
-separate ephemeral cookies, denied permissions/downloads/popups, and the same bounded
-browser actions. The selected directory must be authorized. Captures are kept in the
-app's private ui-test-captures directory and displayed as previews. Native browser/tail
-features require installing the new desktop release.
+The desktop window is sandboxed, has no preload/Node integration, uses separate
+ephemeral cookies and denies permissions/downloads/popups. Captures remain in the app's
+private ui-test-captures directory; only a path and bounded DOM/layout evidence are sent
+back to the model, never screenshot base64. Browser operations are capped at one chat,
+with an idle timeout, and close on task completion/Stop/disconnect/reload. Native browser
+and tail features require installing the new desktop release.
 
 Tools support open/inspect/click/fill/resize/screenshot/close, with DOM, computed body
-styles, overflow, small targets and console errors. Screenshots appear in the chat;
-cloud captures use unguessable generated-file URLs. The current text-model flow receives
+styles, overflow, small targets and console errors. Screenshots appear as previews in the desktop chat and are saved on the client. The current text-model flow receives
 DOM/layout evidence and capture paths, not screenshot pixels. It must not claim visual
 inspection of images. UI testing must not send real messages, purchase, delete user
 data or perform other real transactions without explicit task authorization.
 
-`npm test` uses mocks and no paid provider calls. scripts/browser-smoke.mjs tests a real
-Chromium against a local fixture; scripts/desktop-browser-smoke.cjs does the equivalent
-for Electron. Deployment runs the cloud smoke test against the installed runtime.
+`npm test` uses mocks and no paid provider calls, including the cloud/client browser
+relay and cross-account ownership checks. scripts/desktop-browser-smoke.cjs tests real
+Electron navigation, fill, click, mobile resizing and PNG capture against a local fixture.

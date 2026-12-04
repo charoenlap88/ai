@@ -28,13 +28,6 @@ jobs:
       - name: Build deployable files on GitHub runner
         run: |
           npm run build
-          PLAYWRIGHT_BROWSERS_PATH="$GITHUB_WORKSPACE/dist/browsers" npx playwright-core install --only-shell chromium
-          mkdir -p dist/browser-libs /tmp/lapai-browser-packages
-          cd /tmp/lapai-browser-packages
-          apt-get download libasound2t64 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libxdamage1 libcups2t64
-          for package in *.deb; do dpkg-deb -x "$package" "$GITHUB_WORKSPACE/dist/browser-libs"; done
-          cd "$GITHUB_WORKSPACE"
-          LAPAI_SMOKE_ROOT="$GITHUB_WORKSPACE/dist" node scripts/browser-smoke.mjs
           printf '%s\n' "$GITHUB_SHA" > dist/REVISION
           test ! -e dist/.env
           test ! -e dist/users.json
@@ -89,10 +82,8 @@ jobs:
           cd ~/ai
           # Artifact is ready to run: no compilation or dependency installation here.
           test -s REVISION
-          find browsers -type f -name chrome-headless-shell -exec chmod 755 {} +
           pm2 restart ai-agent --update-env
           pm2 save
-          node scripts/browser-smoke.mjs
           for attempt in $(seq 1 20); do
             if curl -fsS --max-time 3 http://127.0.0.1:4040/api/config > /dev/null; then
               break

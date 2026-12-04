@@ -122,6 +122,16 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
       const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse).filter(x => ['context-project','context-proxy'].includes(x.text));
       assert.ok(calls.some(x => x.hasCheckpoint)); assert.ok(calls.every(x => x.contextBytes <= 40000));
     });
+    await t.test('cloud chat delegates browser to its desktop client with account-scoped results and no server browser',async()=>{
+      const id=(await (await req('/api/sessions',{title:'client browser',messages:[]},token)).json()).id;
+      const response=await req('/api/chat',{sessionId:id,clientBrowser:true,messages:[{role:'user',content:'client-browser-ui'}]},token);const reader=response.body.getReader(),decoder=new TextDecoder();let text='',event,start;
+      while(!event){const chunk=await reader.read();assert.ok(!chunk.done);text+=decoder.decode(chunk.value,{stream:true});const lines=text.split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l);}catch{return {};}});start=lines.find(e=>e.type==='start');event=lines.find(e=>e.type==='browser-request');}
+      assert.equal(event.action.url,'http://localhost:3000');const route='/api/runs/'+start.runId+'/browser-results';assert.equal((await req(route,{id:event.id,result:{title:'client'}},undefined)).status,401);
+      const peer=(await (await req('/api/auth/login',{email:'other@test.local',password:env.ADMIN_PASSWORD})).json()).token;assert.equal((await req(route,{id:event.id,result:{title:'client'}},peer)).status,409);
+      assert.equal((await req(route,{id:event.id,result:{title:'client UI',horizontalOverflow:false}},token)).status,200);assert.equal((await req(route,{id:event.id,result:{}},token)).status,409);
+      for(;;){const chunk=await reader.read();if(chunk.done)break;text+=decoder.decode(chunk.value,{stream:true});}assert.match(text,/"type":"done"/);
+      await ask('plain web no browser');const calls=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);assert.ok(calls.filter(c=>c.text==='client-browser-ui').every(c=>c.hasBrowserTool));assert.equal(calls.find(c=>c.text==='plain web no browser').hasBrowserTool,false);
+    });
     await t.test('project rules and progress are loaded, checkpointed and resumed without restarting files',async()=>{
       const folder=path.join(dir,'workflow-fixture');fs.mkdirSync(folder);fs.writeFileSync(path.join(folder,'AGENTS.md'),'PROJECT_RULE_FIXTURE: preserve successful chunks');
       const id=(await (await req('/api/sessions',{title:'workflow',messages:[],root:folder},token)).json()).id;
