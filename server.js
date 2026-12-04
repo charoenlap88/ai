@@ -21,7 +21,7 @@ import * as notion from './services/notion.js';
 import * as confluence from './services/confluence.js';
 import * as google from './services/google.js';
 import { MODEL_CHOICES, EFFORT_CHOICES, modelSelection, modelPayload } from './services/models.js';
-import { limits, configureLimits, trimMessages, publicFile, validMessages, accountLimits, tokenBudget } from './services/security.js';
+import { limits, configureLimits, trimMessages, publicFile, validMessages, accountLimits, tokenBudget, sharedDailyUsage } from './services/security.js';
 import { writePromptLog } from './services/prompt-log.js';
 const EXTS = { jira, github, confluence, trello, telegram, line, discord, slack, notion, google }; // registry extensions
 const pexec = promisify(exec);
@@ -84,7 +84,7 @@ function remaining(run) {
   const u = loadUsers().find(x => x.id === run.uid);
   if (!u || u.status !== 'approved') throw new Error('บัญชีไม่ได้รับอนุมัติ');
   const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
-  const globalDaily = loadUsers().reduce((n, x) => n + (x.dailyUsage?.day === day ? x.dailyUsage.tokens : 0), 0);
+  const globalDaily = sharedDailyUsage(loadUsers(), day);
   return tokenBudget(u, run.spent, globalDaily, day);
 }
 async function metered(run, payload, consume) {

@@ -19,10 +19,14 @@ export function configureLimits() { Object.assign(limits, {
 }); }
 configureLimits();
 export function accountLimits(user) {
-  return { requestLimit: user.quota === 0 ? 0 : limits.requestTokens, dailyLimit: user.quota === 0 ? 0 : limits.dailyTokens, globalDailyLimit: limits.globalDailyTokens };
+  return { requestLimit: user.quota === 0 ? 0 : limits.requestTokens, dailyLimit: user.quota === 0 ? 0 : limits.dailyTokens, globalDailyLimit: user.quota === 0 ? 0 : limits.globalDailyTokens };
+}
+export function sharedDailyUsage(users, day) {
+  return users.reduce((n, user) => n + (user.quota !== 0 && user.dailyUsage?.day === day ? user.dailyUsage.tokens : 0), 0);
 }
 export function tokenBudget(user, spent, globalDaily, day) {
-  const caps = [{ tokens: limits.globalDailyTokens - globalDaily, code: 'GLOBAL_DAILY_TOKEN_LIMIT', message: 'งบ token รวมรายวันของระบบไม่พอสำหรับรอบถัดไป ทุกบัญชีใช้เพดานนี้ร่วมกัน กรุณาติดต่อผู้ดูแลหรือลองวันถัดไป' }];
+  if (user.quota === 0) return { tokens: Infinity, code: null, message: null };
+  const caps = [{ tokens: limits.globalDailyTokens - globalDaily, code: 'GLOBAL_DAILY_TOKEN_LIMIT', message: 'งบ token รายวันร่วมของบัญชีแบบจำกัดไม่พอสำหรับรอบถัดไป กรุณาติดต่อผู้ดูแลหรือลองวันถัดไป' }];
   if (user.quota !== 0) caps.push(
     { tokens: limits.requestTokens - spent, code: 'REQUEST_TOKEN_LIMIT', message: 'งบ token ต่อคำสั่งไม่พอสำหรับบริบทและคำตอบรอบถัดไป กรุณาลดบริบทหรือให้ผู้ดูแลปรับโควตาบัญชี' },
     { tokens: limits.dailyTokens - (user.dailyUsage?.day === day ? user.dailyUsage.tokens : 0), code: 'DAILY_TOKEN_LIMIT', message: 'งบ token รายวันของบัญชีไม่พอสำหรับรอบถัดไป กรุณาติดต่อผู้ดูแลหรือลองวันถัดไป' },

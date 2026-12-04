@@ -962,7 +962,7 @@ function openProfile(){
         <div style="font-size:22px;font-weight:700;margin:4px 0 ${has?'10px':'0'}">${fmtN(me.used)}${has?` <span style="font-size:13px;color:#8a90a6;font-weight:400">/ ${fmtN(me.quota)}</span>`:''}</div>
         ${has?`<div class="qbar" style="height:9px"><i style="width:${pct}%"></i></div>
           <div style="font-size:12px;color:#8a90a6;margin-top:9px">เหลืออีก <b style="color:#e6e8ef">${fmtN(left)}</b> token</div>`:''}
-        <div style="font-size:12px;color:#aaa;margin-top:12px;line-height:1.9">ต่อคำสั่ง: ${me.requestLimit?fmtN(me.requestLimit)+' token':'ไม่จำกัด'} · รายวันของบัญชี: ${me.dailyLimit?fmtN(me.dailyLimit)+' token':'ไม่จำกัด'}<br>เพดานรวมระบบ: ${fmtN(me.globalDailyLimit||1000000)} token/วัน (ทุกบัญชีใช้ร่วมกัน)</div>
+        <div style="font-size:12px;color:#aaa;margin-top:12px;line-height:1.9">ต่อคำสั่ง: ${me.requestLimit?fmtN(me.requestLimit)+' token':'ไม่จำกัด'} · รายวันของบัญชี: ${me.dailyLimit?fmtN(me.dailyLimit)+' token':'ไม่จำกัด'}<br>${me.quota===0?'โควตา token ของ LAPAI: ไม่จำกัดทุกระดับ<br>ค่าใช้จ่าย DeepSeek ยังคิดตามการใช้งานจริง':'เพดานร่วมบัญชีแบบจำกัด: '+fmtN(me.globalDailyLimit??1000000)+' token/วัน'}</div>
       </div>
     </div>`;
   $('ovProfile').classList.add('on');
@@ -1013,7 +1013,7 @@ async function openAdmin(){ $('ovAdmin').classList.add('on'); const a=await fetc
        ${x.status==='disabled'?`<button class="btn" title="คืนสิทธิ์" onclick="setUser('${x.id}',{status:'approved'})">${ic('check',15)}</button>`:''}
        <button class="btn" title="รีเซ็ตรหัสผ่าน" onclick="resetPw('${x.id}','${esc(x.email)}')">${ic('key',15)}</button>
        <button class="btn" title="ส่งข้อความ" onclick="sendMsg('${esc(x.email)}')">${ic('mail',15)}</button>
-     </td></tr>`).join('')+`</table></div><div class="lbl" style="margin-top:10px">quota 0 = ไม่จำกัดยอดสะสม/ต่อคำสั่ง/รายวันของบัญชี · ทุกบัญชียังใช้เพดานรวมของระบบร่วมกัน · ตั้งตัวเลขแล้วกดบันทึก</div>`;
+     </td></tr>`).join('')+`</table></div><div class="lbl" style="margin-top:10px">quota 0 = ไม่จำกัดโควตา token ทุกระดับ · ค่ามากกว่า 0 ใช้โควตาบัญชีและเพดานร่วมรายวัน · ยอดใช้ยังบันทึกตามจริง · ตั้งตัวเลขแล้วกดบันทึก</div>`;
 }
 async function setUser(id,body){ await fetch('/api/users/'+id,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(body)}); openAdmin(); }
 async function dlBackup(){ const r=await fetch('/api/backup'); if(!r.ok){ alertBox('ดาวน์โหลด backup ไม่สำเร็จ'); return; } const b=await r.blob(); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='ai-agent-backup-'+Date.now()+'.json'; a.click(); }

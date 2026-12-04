@@ -186,7 +186,8 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
         { quota: 0, overrides: { MAX_ROUNDS: '0', LLM_TIMEOUT_MS: '1000' }, status: 200, continuous: true },
         { quota: 1000000, cap: 'DAILY_TOKEN_LIMIT', code: 'DAILY_TOKEN_LIMIT', status: 403 },
         { quota: 1000000, overrides: { MAX_REQUEST_TOKENS: '1024' }, code: 'REQUEST_TOKEN_LIMIT', status: 403 },
-        { quota: 0, cap: 'GLOBAL_DAILY_TOKEN_LIMIT', code: 'GLOBAL_DAILY_TOKEN_LIMIT', status: 403 },
+        { quota: 0, overrides: { GLOBAL_DAILY_TOKEN_LIMIT: '1' }, status: 200, globalUnlimited: true },
+        { quota: 1000000, cap: 'GLOBAL_DAILY_TOKEN_LIMIT', code: 'GLOBAL_DAILY_TOKEN_LIMIT', status: 403 },
       ]) {
         const users = JSON.parse(fs.readFileSync(path.join(dir, 'users.json'))); users[0].quota = scenario.quota;
         fs.writeFileSync(path.join(dir, 'users.json'), JSON.stringify(users));
@@ -197,6 +198,7 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
           await login(); assert.ok((await (await req('/api/categories', undefined, token)).json()).includes('ว่าง')); const before = fs.readFileSync(log, 'utf8');
           const me = await (await req('/api/auth/me', undefined, token)).json(); assert.equal(me.dailyLimit, scenario.quota === 0 ? 0 : Number(overrides.DAILY_TOKEN_LIMIT || env.DAILY_TOKEN_LIMIT));
           assert.equal(me.requestLimit, scenario.quota === 0 ? 0 : Number(overrides.MAX_REQUEST_TOKENS || env.MAX_REQUEST_TOKENS));
+          assert.equal(me.globalDailyLimit, scenario.quota === 0 ? 0 : Number(overrides.GLOBAL_DAILY_TOKEN_LIMIT || env.GLOBAL_DAILY_TOKEN_LIMIT));
           if (scenario.continuous) {
             const started = Date.now();
             const stream = await req('/api/chat', { root: dir, allowWrite: true, messages: [{ role: 'user', content: 'continuous-project' }] }, token);
@@ -222,7 +224,15 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
               const error = stream.text.trim().split('\n').map(JSON.parse).find(x => x.type === 'error');
               assert.equal(error.code, scenario.code); assert.equal(fs.readFileSync(log, 'utf8'), before);
             }
-          } else assert.notEqual(fs.readFileSync(log, 'utf8'), before);
+          } else {
+            assert.notEqual(fs.readFileSync(log, 'utf8'), before);
+            if (scenario.globalUnlimited) {
+              const stream = await ask('unlimited-global-stream');
+              const events = stream.text.trim().split('\n').map(JSON.parse);
+              assert.ok(events.some(x => x.type === 'done')); assert.ok(!events.some(x => x.type === 'error'));
+              const current = await (await req('/api/auth/me', undefined, token)).json(); assert.ok(current.used > users[0].used);
+            }
+          }
         } finally { next.kill('SIGTERM'); if (next.exitCode === null) await once(next, 'exit'); }
       }
     });

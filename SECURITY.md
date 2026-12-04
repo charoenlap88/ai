@@ -24,14 +24,16 @@ Default spending controls (configured in the server environment):
 | MAX_OUTPUT_TOKENS | 2048 |
 | MAX_CONTEXT_BYTES | 40000 |
 | DAILY_TOKEN_LIMIT | 250000 per account |
-| GLOBAL_DAILY_TOKEN_LIMIT | 1000000 across accounts |
+| GLOBAL_DAILY_TOKEN_LIMIT | 1000000 across positive-quota accounts |
 | MAX_CONCURRENT_RUNS | 2 across accounts; one per account |
 | LLM_TIMEOUT_MS | 120000 per provider call, not total job duration |
 
-An explicit account quota of `0` means unlimited account-level cumulative,
-per-request and daily token allowances. Such accounts still consume the shared
-`GLOBAL_DAILY_TOKEN_LIMIT`, and remain subject to round, context, output,
-concurrency and per-call timeout controls. Positive-quota accounts keep all token caps.
+An explicit account quota of `0` exempts that account from every application token
+quota: cumulative, per-request, daily and shared daily. Unlimited usage is still
+metered and audited, but is excluded from the positive-quota accounts' shared pool.
+Provider billing and provider-side balance requirements remain unchanged. All
+accounts retain context, per-response output, concurrency, cancellation, per-call
+timeout and repeated-tool-failure controls. Positive-quota accounts keep all token caps.
 The profile exposes effective account allowances and the shared system limit;
 budget errors distinguish request, daily, cumulative and global limits. Blocked
 requests are also recorded in the private prompt audit without a provider call.
@@ -121,7 +123,7 @@ is active. It stops on completion, error, cancellation or navigation; reduced-mo
 preferences use a static dot. Cloud jobs send 15-second stream heartbeats and have
 no fixed two-minute total job deadline. MAX_ROUNDS=0 removes the arbitrary round
 limit; a positive explicit value still caps cloud/scheduled jobs. Local jobs continue
-until completion or cancellation. Shared spending controls and repeated identical
-tool failures still stop failed work. Successful status polling does not trigger the
+until completion or cancellation. Spending controls apply to positive-quota accounts; repeated identical
+tool failures still stop failed work for all accounts. Successful status polling does not trigger the
 repeated-failure guard. Workspace write_file supports append=true so large files can
 be written in small complete chunks instead of truncated shell commands.
