@@ -525,9 +525,10 @@ function restoreComposer(rec){
 // ---- sessions / categories ----
 const sessionRuns=new Map(),sessionDrafts=new Map();let localToolDefinitions=[],executeLocalTool=null;
 let _sessions=[], _categories=[], chatFilter='all', listLimit=60, categoryTarget=null, chatEpoch=0, sessionLoad=0, listLoad=0;
+async function readApiResponse(r){return (await import('/api-response.js')).readApiJson(r);}
 async function api(url, body, method){
   const r=await fetch(url,{method:method||(body===undefined?'GET':'POST'),headers:{'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
-  const d=await r.json();
+  const d=await readApiResponse(r);
   if(!r.ok){ if(r.status===401){ authToken='';localStorage.removeItem('dsauth');$('loginView').style.display='flex';document.querySelector('.side').inert=true;document.querySelector('.main').inert=true; } throw new Error(d.error||'ทำรายการไม่สำเร็จ'); }
   return d;
 }

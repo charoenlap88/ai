@@ -29,6 +29,7 @@ jobs:
         run: |
           npm run build
           printf '%s\n' "$GITHUB_SHA" > dist/REVISION
+          test ! -e dist/.deploy-token
           test ! -e dist/.env
           test ! -e dist/users.json
           test ! -e dist/tokens.json
@@ -67,7 +68,7 @@ jobs:
         run: |
           set -euo pipefail
           rsync -az --delete --delay-updates \
-            --exclude='.env' --exclude='users.json' --exclude='tokens.json' \
+            --exclude='.deploy-token' --exclude='.env' --exclude='users.json' --exclude='tokens.json' \
             --exclude='schedules.json' --exclude='sessions' --exclude='.ds-backups' \
             --exclude='uploads' --exclude='downloads' --exclude='workspaces' \
             --exclude='.lapai' --exclude='userfiles' --exclude='backups' --exclude='logs' \
@@ -82,6 +83,8 @@ jobs:
           cd ~/ai
           # Artifact is ready to run: no compilation or dependency installation here.
           test -s REVISION
+          trap 'node scripts/drain.mjs --resume || true' ERR
+          node scripts/drain.mjs
           pm2 restart ai-agent --update-env
           pm2 save
           for attempt in $(seq 1 20); do
@@ -91,7 +94,7 @@ jobs:
             sleep 1
           done
           curl -fsS --max-time 5 http://127.0.0.1:4040/ > /dev/null
-          for resource in .env users.json tokens.json server.js services/db.js schedules.json; do
+          for resource in .deploy-token .env users.json tokens.json server.js services/db.js schedules.json; do
             code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:4040/$resource")
             test "$code" = 404 || { echo "Private resource not blocked: $resource ($code)"; exit 1; }
           done
@@ -102,7 +105,7 @@ jobs:
           set -euo pipefail
           curl -fsS --retry 5 --retry-delay 2 --max-time 15 https://ai.charoenlap.com/ -o /tmp/ai-index.html
           grep -q '<title>LAPAI</title>' /tmp/ai-index.html
-          for resource in .env users.json tokens.json server.js services/db.js schedules.json; do
+          for resource in .deploy-token .env users.json tokens.json server.js services/db.js schedules.json; do
             code=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "https://ai.charoenlap.com/$resource")
             test "$code" = 404 || { echo "Private resource not blocked: $resource ($code)"; exit 1; }
           done

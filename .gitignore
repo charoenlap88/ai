@@ -22,3 +22,5 @@ output/
 .playwright-cli/
 
 .lapai/
+
+.deploy-token

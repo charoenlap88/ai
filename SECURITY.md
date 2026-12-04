@@ -206,3 +206,17 @@ setup/start commands, directory, URL, stop instructions and actual verification.
 must distinguish unavailable testing from a passing result, and document RUN_GUIDE.md
 or README when appropriate and writing is permitted. This is a workflow instruction,
 not a guarantee that a model's claims are correct; tool results remain the evidence.
+
+## Deploying while work is active
+
+Deployment drains provider work before PM2 restart. The loopback deployment gate uses
+a per-process random credential in a private 0600 .deploy-token file (never public,
+committed or printed). New provider calls receive SERVER_UPDATING before spending;
+clients wait for admission while existing requests finish. The first upgrade from a
+version without the gate waits for no outstanding audited calls and five seconds of
+quiet. Failed deployment releases the gate; the gate also expires automatically.
+
+Client JSON handling detects proxy HTML/errors and reports the HTTP failure without
+dumping HTML or a JSON parser exception. Completed local tools/history/checkpoints
+remain intact; interrupted chats offer an explicit resume action. Ambiguous network
+failures do not automatically repeat paid provider calls.

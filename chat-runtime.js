@@ -8,9 +8,9 @@ function showRun(run){if(!visibleRun(run))return;history=run.messages;thoughts=r
 function refreshRun(run){if(visibleRun(run))setSending(run.active);else renderSessions();}
 function renderMessageQueue(){
   const panel=$('messageQueue');if(!panel)return;panel.replaceChildren();const run=currentRun();
-  panel.hidden=!run||(!run.queue.length&&!run.steering.length);if(panel.hidden)return;
-  const head=document.createElement('div');head.className='queue-heading';head.textContent=run.active?'ข้อความระหว่างทำงาน':'คิวหยุดชั่วคราว';
-  if(!run.active&&run.queue.length){const b=document.createElement('button');b.className='btn';b.textContent='ทำคิวต่อ';b.onclick=()=>processSessionRun(run);head.append(b);}panel.append(head);
+  panel.hidden=!run||(!run.queue.length&&!run.steering.length&&!run.error);if(panel.hidden)return;
+  const head=document.createElement('div');head.className='queue-heading';head.textContent=run.active?'ข้อความระหว่างทำงาน':run.error?'งานหยุด · ความคืบหน้ายังอยู่':'คิวหยุดชั่วคราว';
+  if(!run.active&&(run.queue.length||run.error)){const b=document.createElement('button');b.className='btn';b.textContent=run.queue.length?'ทำคิวต่อ':'ทำงานต่อจากจุดเดิม';b.onclick=()=>{if(!run.queue.length)run.queue.push({id:crypto.randomUUID(),text:'ทำต่อจากไฟล์จริงและความคืบหน้าที่บันทึกไว้ ตรวจส่วนที่เสร็จแล้ว ห้ามเริ่มเขียนทับ ทำส่วนที่เหลือและตรวจงานจนจบ',display:'ทำต่อจากจุดเดิม'});processSessionRun(run);};head.append(b);}panel.append(head);
   for(const [kind,items] of [['queue',run.queue],['steer',run.steering]])for(const item of items){
     const row=document.createElement('div');row.className='queue-item';const label=document.createElement('small');label.textContent=kind==='queue'?'รอทำต่อ':item.sending?'กำลังส่งคำแก้ไข':'รอ AI รับคำแก้ไข';const text=document.createElement('span');text.textContent=item.display||item.text;row.append(label,text);
     if(kind==='queue'){const b=document.createElement('button');b.className='icon-btn';b.textContent='×';b.ariaLabel='นำข้อความออกจากคิว';b.onclick=()=>{run.queue=run.queue.filter(x=>x.id!==item.id);renderMessageQueue();};row.append(b);}panel.append(row);
@@ -47,7 +47,7 @@ function flushCloudSteering(run){
   if(!run.serverRunId)return Promise.resolve();if(run.flushPromise)return run.flushPromise;
   run.flushPromise=(async()=>{for(const item of run.steering.filter(x=>!x.sending&&!x.sent)){
     item.sending=true;if(visibleRun(run))renderMessageQueue();
-    try{const r=await fetch('/api/runs/'+run.serverRunId+'/steer',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:item.id,text:item.text}),signal:AbortSignal.any([run.controller.signal,AbortSignal.timeout(15000)])});if(!r.ok)throw Error((await r.json()).error||'ส่งคำแก้ไขไม่สำเร็จ');item.sent=true;}
+    try{const r=await fetch('/api/runs/'+run.serverRunId+'/steer',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:item.id,text:item.text}),signal:AbortSignal.any([run.controller.signal,AbortSignal.timeout(15000)])});if(!r.ok)throw Error((await readApiResponse(r)).error||'ส่งคำแก้ไขไม่สำเร็จ');item.sent=true;}
     catch(e){run.steering=run.steering.filter(x=>x.id!==item.id);if(!run.queue.some(x=>x.id===item.id)&&!run.messages.some(m=>m.steerId===item.id))run.queue.push(item);if(visibleRun(run))toast('เก็บคำแก้ไขไว้ในคิวทำต่อแล้ว: '+e.message);}
     finally{item.sending=false;if(visibleRun(run))renderMessageQueue();}
   }})().finally(()=>{run.flushPromise=null;if(run.active&&run.steering.some(x=>!x.sent&&!x.sending))flushCloudSteering(run);});return run.flushPromise;
@@ -55,8 +55,8 @@ function flushCloudSteering(run){
 
 async function cloudSessionTurn(run){
   let result=null;run.serverRunId=null;
-  let response;for(;;){response=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...run.prefs,sessionId:run.id,clientBrowser:!!window.desktop?.browser,messages:runModelHistory(run),allowWrite:run.allowWrite,allowShell:run.allowShell,agentId:run.agentId}),signal:run.controller.signal});if(response.status!==429)break;runStep(run,'รอคิวงานบนเซิร์ฟเวอร์…');await waitForRun(run,500);}
-  if(!response.ok)throw Error((await response.json()).error||'ส่งข้อความไม่สำเร็จ');
+  let response;for(;;){response=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...run.prefs,sessionId:run.id,clientBrowser:!!window.desktop?.browser,messages:runModelHistory(run),allowWrite:run.allowWrite,allowShell:run.allowShell,agentId:run.agentId}),signal:run.controller.signal});if(response.status!==429){if(response.status!==503)break;const update=await readApiResponse(response);if(update.code!=='SERVER_UPDATING')throw Error(update.error||'ระบบไม่พร้อม');}runStep(run,'รอคิวงานบนเซิร์ฟเวอร์…');await waitForRun(run,500);}
+  if(!response.ok)throw Error((await readApiResponse(response)).error||'ส่งข้อความไม่สำเร็จ');
   const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
   for(;;){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});let end;
     while((end=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,end).trim();buffer=buffer.slice(end+1);if(!line)continue;let event;try{event=JSON.parse(line);}catch{continue;}
@@ -88,7 +88,7 @@ async function localSessionTurn(run){
   for(let round=1;;round++){
     run.controller.signal.throwIfAborted();for(const item of [...run.steering])appliedSteering(run,item);
     workspaceContext.content=run.progress.context();runStep(run,'กำลังคิด… รอบ '+round);run.roundController=new AbortController();let data;
-    try{const r=await fetch('/api/llm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...run.prefs,sessionId:run.id,messages:runModelHistory(run),tools}),signal:AbortSignal.any([run.controller.signal,run.roundController.signal])});data=await r.json();if(r.status===429){runStep(run,'รอคิวโมเดล…');await waitForRun(run,200);continue;}if(!r.ok||data.error)throw Error(data.error||'เรียก AI ไม่สำเร็จ');}
+    try{const r=await fetch('/api/llm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...run.prefs,sessionId:run.id,messages:runModelHistory(run),tools}),signal:AbortSignal.any([run.controller.signal,run.roundController.signal])});data=await readApiResponse(r);if(r.status===429||(r.status===503&&data.code==='SERVER_UPDATING')){runStep(run,'รอคิวโมเดล…');await waitForRun(run,200);continue;}if(!r.ok||data.error)throw Error(data.error||'เรียก AI ไม่สำเร็จ');}
     catch(e){if(run.steering.length&&!run.controller.signal.aborted)continue;throw e;}
     finally{run.roundController=null;}
     if(data.used!=null&&me){me.used=data.used;renderUser();}
@@ -104,7 +104,7 @@ async function localSessionTurn(run){
   }
 }
 async function processSessionRun(run){
-  if(run.active)return;run.active=true;if(visibleRun(run))$('messageMode').value='queue';run.error=false;run.stopped=false;run.controller=new AbortController();run.thinking.classList.add('working');refreshRun(run);
+  if(run.active)return;if(visibleRun(run)){run.allowWrite=$('allowWrite').checked;run.allowShell=$('allowShell').checked;}run.active=true;if(visibleRun(run))$('messageMode').value='queue';run.error=false;run.stopped=false;run.controller=new AbortController();run.thinking.classList.add('working');refreshRun(run);
   try{
     while(run.queue.length){
       run.controller.signal.throwIfAborted();const item=run.queue.shift();run.steps=[];run.streamEl=null;run.messages.push({role:'user',content:item.text});runStep(run,'เริ่มทำงาน…');if(visibleRun(run))showRun(run);await saveRun(run);

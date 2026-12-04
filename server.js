@@ -22,6 +22,7 @@ import * as confluence from './services/confluence.js';
 import * as google from './services/google.js';
 import { MODEL_CHOICES, EFFORT_CHOICES, modelSelection, modelPayload } from './services/models.js';
 import { limits, configureLimits, trimMessages, publicFile, validMessages, accountLimits, tokenBudget, sharedDailyUsage } from './services/security.js';
+import { readApiJson } from './api-response.js';
 import { WorkspaceProgress, WORKFLOW_RULES, PROGRESS_TOOL } from './agent-workflow.js';
 import { BROWSER_TOOL, requestClientBrowser, respondClientBrowser, closeClientBrowser } from './services/browser.js';
 import { workspaceIO } from './services/workspace.js';
@@ -77,8 +78,10 @@ function addUsage(uid, tokens) {
   u.used = Math.max(0, (u.used || 0) + tokens);
   u.dailyUsage.tokens = Math.max(0, u.dailyUsage.tokens + tokens); saveUsers(a);
 }
-const activeRuns = new Map();
+const activeRuns = new Map();let drainUntil=0;
+const deployToken=crypto.randomBytes(32).toString('hex');const deployFile=fs.openSync(path.join(DIR,'.deploy-token'),fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_TRUNC|fs.constants.O_NOFOLLOW,0o600);fs.fchmodSync(deployFile,0o600);fs.writeFileSync(deployFile,deployToken);fs.closeSync(deployFile);
 function beginRun(uid, source, signal = new AbortController().signal, sessionId = '') {
+  if(drainUntil>Date.now())throw Object.assign(Error('กำลังอัปเดตระบบ รอให้งานเดิมจบก่อนเริ่มรอบถัดไป'),{status:503,code:'SERVER_UPDATING'});
   const key = uid + ':' + sessionId;
   if (activeRuns.has(key)) throw Object.assign(new Error('แชตนี้มีงานกำลังทำอยู่'), { status: 429 });
   if (activeRuns.size >= limits.concurrent) throw Object.assign(new Error('ระบบกำลังทำงานเต็ม กรุณาลองอีกครั้ง'), { status: 429 });
@@ -556,6 +559,11 @@ const server = http.createServer(async (req, res) => {
       if (u.status !== 'approved') return J(res, 403, { error: 'บัญชีถูกระงับ' }); // เหลือแค่กันบัญชีที่โดนระงับ
       return J(res, 200, { token: issueToken(u.id), user: pub(u) });
     }
+    if(p==='/api/internal/deploy'){
+      if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||req.headers.authorization!=='Bearer '+deployToken)return J(res,401,{error:'Unauthorized'});
+      if(req.method==='POST'){const b=JSON.parse(await readBody(req)||'{}');drainUntil=b.drain===true?Date.now()+900000:0;}
+      return J(res,200,{active:activeRuns.size,draining:drainUntil>Date.now()});
+    }
     if (p === '/api/config') return J(res, 200, { googleClientId: process.env.GOOGLE_CLIENT_ID || '' });
     if (p === '/api/downloads' && req.method === 'GET') {
       let release = {}; try { release = JSON.parse(fs.readFileSync(path.join(DIR, 'downloads', 'release.json'), 'utf8')); } catch {}
@@ -812,7 +820,7 @@ const server = http.createServer(async (req, res) => {
       const disconnected = () => { if (!res.writableEnded) controller.abort(); }; res.on('close', disconnected);
       try {
         let contextCompacted = false;
-        const jr = await metered(run, { model: DEFAULT_MODEL.model, messages: trimMessages(b.messages, b.tools, [], () => { contextCompacted = true; }), tools: b.tools, tool_choice: b.tools ? 'auto' : undefined }, async (r, recordUsage) => { const j = await r.json(); recordUsage(j.usage?.total_tokens); if(j.choices?.[0]?.finish_reason==='length'&&!j.choices[0].message.content&&!j.choices[0].message.tool_calls?.length)j.choices[0].message.content='ถึงขีดจำกัด token ของคำตอบ กรุณาลดระดับการคิดหรือแบ่งคำถามให้สั้นลง';return j; });
+        const jr = await metered(run, { model: DEFAULT_MODEL.model, messages: trimMessages(b.messages, b.tools, [], () => { contextCompacted = true; }), tools: b.tools, tool_choice: b.tools ? 'auto' : undefined }, async (r, recordUsage) => { const j = await readApiJson(r,'DeepSeek'); recordUsage(j.usage?.total_tokens); if(j.choices?.[0]?.finish_reason==='length'&&!j.choices[0].message.content&&!j.choices[0].message.tool_calls?.length)j.choices[0].message.content='ถึงขีดจำกัด token ของคำตอบ กรุณาลดระดับการคิดหรือแบ่งคำถามให้สั้นลง';return j; });
         return J(res, 200, { message: jr.choices[0].message, tokens: run.spent, used: me.used || 0, quota: me.quota, contextCompacted });
       } finally { activeRuns.delete(run.key); res.off('close', disconnected); }
 

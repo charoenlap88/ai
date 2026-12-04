@@ -31,7 +31,7 @@ test('context trims complete older turns and rejects an oversized latest turn', 
 
 test('real HTTP routes: secret protection, token migration, usage, cancellation, budgets and ownership', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-server-'));
-  for (const name of ['server.js', 'package.json', 'index.html', 'agent-workflow.js', 'chat-runtime.js', 'app.css', 'AGENT_RULES.md', 'services']) fs.cpSync(path.join(root, name), path.join(dir, name), { recursive: true });
+  for (const name of ['server.js', 'package.json', 'index.html', 'api-response.js', 'agent-workflow.js', 'chat-runtime.js', 'app.css', 'AGENT_RULES.md', 'services']) fs.cpSync(path.join(root, name), path.join(dir, name), { recursive: true });
   fs.mkdirSync(path.join(dir,'companion'));for(const name of ['browser-tools.js','package.json'])fs.copyFileSync(path.join(root,'companion',name),path.join(dir,'companion',name));
   fs.writeFileSync(path.join(dir, '.env'), 'DEEPSEEK_API_KEY=not-a-real-key');
   const port = 22000 + Math.floor(Math.random() * 10000), log = path.join(dir, 'mock.log'); fs.writeFileSync(log, '');
@@ -131,6 +131,12 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
       assert.equal((await req(route,{id:event.id,result:{title:'client UI',horizontalOverflow:false}},token)).status,200);assert.equal((await req(route,{id:event.id,result:{}},token)).status,409);
       for(;;){const chunk=await reader.read();if(chunk.done)break;text+=decoder.decode(chunk.value,{stream:true});}assert.match(text,/"type":"done"/);
       await ask('plain web no browser');const calls=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);assert.ok(calls.filter(c=>c.text==='client-browser-ui').every(c=>c.hasBrowserTool));assert.equal(calls.find(c=>c.text==='plain web no browser').hasBrowserTool,false);
+    });
+    await t.test('deployment drain blocks new provider calls, lets active requests settle, and stays private',async()=>{
+      assert.equal((await req('/.deploy-token')).status,404);assert.equal((await req('/api/internal/deploy',undefined,token)).status,401);const key=fs.readFileSync(path.join(dir,'.deploy-token'),'utf8');
+      const c=new AbortController(),request=req('/api/llm',{messages:[{role:'user',content:'slow'}]},token,c.signal);await waitFor(()=>fs.readFileSync(log,'utf8').includes('\"text\":\"slow\"'));
+      const state=await (await req('/api/internal/deploy',{drain:true},key)).json();assert.equal(state.draining,true);assert.equal(state.active,1);const before=fs.readFileSync(log,'utf8');const blocked=await req('/api/llm',{messages:[{role:'user',content:'blocked by drain'}]},token);assert.equal(blocked.status,503);assert.equal((await blocked.json()).code,'SERVER_UPDATING');assert.equal(fs.readFileSync(log,'utf8'),before);
+      c.abort();await request.catch(()=>{});await waitFor(async()=>(await (await req('/api/internal/deploy',undefined,key)).json()).active===0);assert.equal((await (await req('/api/internal/deploy',{drain:false},key)).json()).draining,false);
     });
     await t.test('project rules and progress are loaded, checkpointed and resumed without restarting files',async()=>{
       const folder=path.join(dir,'workflow-fixture');fs.mkdirSync(folder);fs.writeFileSync(path.join(folder,'AGENTS.md'),'PROJECT_RULE_FIXTURE: preserve successful chunks');
