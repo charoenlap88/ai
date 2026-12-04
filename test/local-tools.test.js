@@ -14,6 +14,7 @@ test('desktop local tools are asynchronous, scoped to chosen roots and cancellab
     assert.equal(await local.hasFolder(root),false);await local.selectRoot(root);assert.equal(await local.hasFolder(root),true);
     await local.writeFile(root, 'note.txt', 'hello', false); await local.writeFile(root, 'note.txt', ' world', true);
     assert.equal(await local.readFile(root, 'note.txt'), 'hello world');
+    await local.writeFile(root,'large.txt','a'.repeat(120000)+'TAIL_MARKER',false);assert.ok((await local.readFile(root,'large.txt',true)).endsWith('TAIL_MARKER'));
     await assert.rejects(local.readFile(root, '../escape'), /นอกโฟลเดอร์/);
     await fs.symlink(os.tmpdir(), path.join(root, 'outside'));
     await assert.rejects(local.readFile(root, 'outside/anything'), /symlink/);

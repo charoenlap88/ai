@@ -1,0 +1,7 @@
+# Allow Chromium's own sandbox for this application only on Ubuntu 24.04.
+# Do not disable AppArmor restrictions globally or launch with --no-sandbox.
+abi <abi/4.0>,
+include <tunables/global>
+profile lapai-browser /home/charoenlap/ai/browsers/**/chrome-headless-shell flags=(unconfined) {
+  userns,
+}

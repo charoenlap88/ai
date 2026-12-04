@@ -20,9 +20,9 @@ function createLocalTools() {
     return abs;
   }
   async function listDir(root, p) { return (await fs.readdir(await safe(root, p), { withFileTypes: true })).filter(d => !d.name.startsWith('.')).map(d => d.name + (d.isDirectory() ? '/' : '')).join('\n') || '(ว่าง)'; }
-  async function readFile(root, p) {
+  async function readFile(root, p, tail=false) {
     const handle = await fs.open(await safe(root, p), 'r');
-    try { const buffer = Buffer.alloc(100000); const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0); return buffer.subarray(0, bytesRead).toString('utf8'); }
+    try { const size=(await handle.stat()).size;const buffer = Buffer.alloc(tail?5500:100000); const { bytesRead } = await handle.read(buffer, 0, buffer.length, tail?Math.max(0,size-buffer.length):0); return buffer.subarray(0, bytesRead).toString('utf8'); }
     finally { await handle.close(); }
   }
   async function writeFile(root, p, content, append) {

@@ -22,6 +22,9 @@ import * as confluence from './services/confluence.js';
 import * as google from './services/google.js';
 import { MODEL_CHOICES, EFFORT_CHOICES, modelSelection, modelPayload } from './services/models.js';
 import { limits, configureLimits, trimMessages, publicFile, validMessages, accountLimits, tokenBudget, sharedDailyUsage } from './services/security.js';
+import { WorkspaceProgress, WORKFLOW_RULES, PROGRESS_TOOL } from './agent-workflow.js';
+import { BROWSER_TOOL, createServerBrowser } from './services/browser.js';
+import { workspaceIO } from './services/workspace.js';
 import { writePromptLog } from './services/prompt-log.js';
 const EXTS = { jira, github, confluence, trello, telegram, line, discord, slack, notion, google }; // registry extensions
 const pexec = promisify(exec);
@@ -42,6 +45,7 @@ const DEFAULT_ROOT = path.resolve(process.env.PROJECT_ROOT || DIR); // ค่า
 const KEY = process.env.DEEPSEEK_API_KEY;
 const DEFAULT_MODEL = modelSelection();
 const PORT = process.env.PORT || 4040;
+const testBrowser = createServerBrowser(DIR);
 // เมลในลิสต์นี้ = admin + อนุมัติอัตโนมัติ (คั่นด้วย ,)
 const ADMIN_SET = new Set((process.env.ADMIN_EMAILS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean));
 const isAdminEmail = e => ADMIN_SET.has(String(e || '').toLowerCase());
@@ -149,7 +153,7 @@ function safe(root, p) {
 
 const TOOLS = [
   { type: 'function', function: { name: 'list_dir', description: 'ลิสต์ไฟล์/โฟลเดอร์ (path สัมพัทธ์กับ root)', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } } },
-  { type: 'function', function: { name: 'read_file', description: 'อ่านไฟล์ข้อความ', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } } },
+  { type: 'function', function: { name: 'read_file', description: 'อ่านไฟล์ข้อความ ใช้ tail=true อ่านท้ายไฟล์ก่อนต่อส่วนที่ยังไม่จบ', parameters: { type: 'object', properties: { path: { type: 'string' }, tail:{type:'boolean'} }, required: ['path'] } } },
   { type: 'function', function: { name: 'write_file', description: 'เขียนไฟล์เป็นส่วนสั้น ๆ ไม่เกิน 2500 ตัวอักษรต่อครั้ง; ครั้งแรก append=false ต่อไป append=true (backup อัตโนมัติ)', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' }, append: { type: 'boolean', description: 'true = ต่อท้ายไฟล์เดิมโดยไม่เขียนทับ' } }, required: ['path', 'content'] } } },
   { type: 'function', function: { name: 'web_search', description: 'ค้นหาข้อมูลบนอินเทอร์เน็ต (คืนหัวข้อ+ลิงก์)', parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } } },
   { type: 'function', function: { name: 'generate_image', description: 'สร้างรูปภาพจากคำบรรยาย (ฟรี ไม่มีค่าใช้จ่าย) — คืน URL รูป ให้แสดงต่อ user ด้วย markdown ![](url)', parameters: { type: 'object', properties: { prompt: { type: 'string', description: 'คำบรรยายรูป (ภาษาอังกฤษได้ผลดีสุด)' }, width: { type: 'number' }, height: { type: 'number' } }, required: ['prompt'] } } },
@@ -335,6 +339,7 @@ async function runTool(name, args, allowWrite, allowShell, log, root, onNotify, 
   }
   if (name === 'read_file') {
     const abs = safe(root, args.path); log.push('📄 ' + args.path);
+    if(args.tail){const h=await fs.promises.open(abs,'r');try{const size=(await h.stat()).size,b=Buffer.alloc(5500),start=Math.max(0,size-b.length);const {bytesRead}=await h.read(b,0,b.length,start);return '[tail bytes '+start+'–'+size+']\n'+b.subarray(0,bytesRead).toString('utf8');}finally{await h.close();}}
     return fs.readFileSync(abs, 'utf8').slice(0, 100000);
   }
   if (name === 'write_file') {
@@ -373,6 +378,7 @@ const sysPrompt = (root, isAdmin) => `คุณคือ "LAPAI" ผู้ช่
 - 🔄 งานที่ใช้เวลานาน (build/ติดตั้ง/สคริปต์ยาว) ให้ bg_start เป็น background แล้วเช็คด้วย bg_status ว่าใกล้เสร็จยัง · พัก bg_pause · ต่อ bg_resume · หยุด bg_stop · ระหว่างนั้น notify อัปเดตความคืบหน้าเป็นระยะ
 - ก่อนแก้โค้ด: list_dir ดูโครงสร้าง + ถ้ามีไฟล์กฎในโปรเจกต์ (AGENT_RULES.md, CLAUDE.md, RULES.md, README.md) ให้ read_file อ่านก่อนแล้วทำตามกฎนั้น
 - ทำเสร็จสรุปสั้นๆ เป็นภาษาไทย พร้อมอ้างอิงลิงก์ที่ใช้
+${WORKFLOW_RULES}
 ${AGENT_RULES ? '\n===== กฎการเขียน/แก้โค้ด (ต้องทำตามเคร่งครัด) =====\n' + AGENT_RULES : ''}`;
 
 // เรียก DeepSeek แบบ stream — สตรีม content ทีละชิ้นผ่าน onDelta, ประกอบ tool_calls จาก fragment
@@ -403,11 +409,15 @@ async function streamRound(msgs, tools, onDelta, run) {
 async function chat(messages, allowWrite, allowShell, onStep, root, onNotify, ext, isAdmin, uid, agentInstr, onDelta, run) {
   root = root || DEFAULT_ROOT;
   const log = { items: [], push(x) { this.items.push(x); onStep && onStep(x); } }; // ส่ง step แบบ realtime
-  let tools = [...TOOLS, ...TASK_TOOLS, ...MEM_TOOLS]; if (ext) for (const k of Object.keys(EXTS)) if (ext[k] && ext[k].enabled) tools = tools.concat(EXTS[k].TOOLS); // task + memory + extension
+  let tools = [...TOOLS, PROGRESS_TOOL, ...TASK_TOOLS, ...MEM_TOOLS]; if (ext) for (const k of Object.keys(EXTS)) if (ext[k] && ext[k].enabled) tools = tools.concat(EXTS[k].TOOLS); // task + memory + extension
+  if(isAdmin)tools.push(BROWSER_TOOL);
   const msgs = [{ role: 'system', content: sysPrompt(root, isAdmin) }];
   if (agentInstr) msgs.push({ role: 'system', content: 'บทบาท/หน้าที่เฉพาะที่ผู้ใช้กำหนดให้คุณ (ยึดตามนี้เป็นหลัก):\n' + agentInstr });
   if (uid) { const _u = loadUsers().find(x => x.id === uid); const memText = ((_u && _u.memory) || []).map(m => '- ' + m.text).join('\n'); if (memText) msgs.push({ role: 'system', content: 'สิ่งที่คุณจำได้เกี่ยวกับผู้ใช้คนนี้ (ใช้ประกอบการตอบ ไม่ต้องพูดถึงถ้าไม่เกี่ยวข้อง):\n' + memText }); }
-  msgs.push(...messages);
+  const progress = await new WorkspaceProgress(await workspaceIO(root), {id:uid+'-'+(run.sessionId||run.id).replace(/[^\w-]/g,'-'),goal:messages.findLast(m=>m.role==='user')?.content,allowWrite,onWarning:onStep}).init();
+  const workspaceContext={role:'user',content:progress.context(),workspaceContext:true};msgs.push(workspaceContext,...messages.filter(m=>!m.workspaceContext));
+  let completed=false;
+  try {
   const MAX = limits.rounds; // 0 = ทำจนโมเดลจบงานหรือผู้ใช้กดหยุด
   const seen = {}; // หยุดเฉพาะข้อผิดพลาดซ้ำโดยไม่มีความคืบหน้า
   let totalTokens = 0; // นับ token รวมทุกรอบ (สำหรับ quota)
@@ -415,6 +425,7 @@ async function chat(messages, allowWrite, allowShell, onStep, root, onNotify, ex
     for (const item of run.steers.splice(0)) { msgs.push({ role: 'user', content: item.text }); run.onSteer?.(item); }
     onStep && onStep('กำลังคิด... (' + (i + 1) + ')');
     run.signal.throwIfAborted();
+    workspaceContext.content=progress.context();
     let round;
     run.turnController = new AbortController();
     try { round = await streamRound(trimMessages(msgs, tools, [], () => onStep && onStep('ย่อบริบทเครื่องมือที่ทำไปแล้วอัตโนมัติ · ไฟล์และโค้ดเดิมยังอยู่ครบ')), tools, onDelta, run); }
@@ -423,7 +434,7 @@ async function chat(messages, allowWrite, allowShell, onStep, root, onNotify, ex
     const m = round.message; totalTokens += round.usage || 0;
     msgs.push(m);
     if (m.content && m.tool_calls && m.tool_calls.length) { onStep && onStep('💭 ' + m.content); onDelta && onDelta(null); } // เหตุผลกลางทาง → เก็บใน log + ล้าง stream (ไม่ใช่คำตอบสุดท้าย)
-    if (!m.tool_calls || !m.tool_calls.length) { if (run.steers.length) { onDelta?.(null); continue; } return { reply: m.content || (round.finish === 'length' ? 'ถึงขีดจำกัด token ของคำตอบ กรุณาลดระดับการคิดหรือแบ่งคำถามให้สั้นลง' : '(ไม่มีข้อความ)'), assistantMessage: m, actions: log.items, truncated: false, tokens: totalTokens }; }
+    if (!m.tool_calls || !m.tool_calls.length) { if (run.steers.length) { onDelta?.(null); continue; } completed=true;return { reply: m.content || (round.finish === 'length' ? 'ถึงขีดจำกัด token ของคำตอบ กรุณาลดระดับการคิดหรือแบ่งคำถามให้สั้นลง' : '(ไม่มีข้อความ)'), assistantMessage: m, actions: log.items, truncated: false, tokens: totalTokens }; }
     for (const tc of m.tool_calls) {
       run.signal.throwIfAborted();
       if (run.steers.length) { msgs.push({ role: 'tool', tool_call_id: tc.id, content: 'ยังไม่ได้ทำคำสั่งนี้ เพราะผู้ใช้ส่งคำแก้ไขระหว่างทำงาน' }); continue; }
@@ -433,13 +444,13 @@ async function chat(messages, allowWrite, allowShell, onStep, root, onNotify, ex
       catch (e) { // อาร์กิวเมนต์ถูกตัดกลางคัน (มักเพราะไฟล์/โค้ดยาวเกิน max_tokens) → บอกโมเดลให้แบ่งเขียน
         const cut = round.finish === 'length';
         out = cut
-          ? 'อาร์กิวเมนต์ถูกตัด ยังไม่ได้รันคำสั่งนี้ ห้ามส่งโค้ดยาวผ่าน run_command ให้แบ่งด้วย ' + (tc.function.name === 'make_file' ? 'make_file' : 'write_file') + ': ครั้งแรก append=false ต่อไป append=true ครั้งละไม่เกิน 60 บรรทัดและ 2500 ตัวอักษร โดยรักษาไฟล์ที่เขียนแล้ว'
+          ? 'อาร์กิวเมนต์ถูกตัด ยังไม่ได้รันคำสั่งนี้ ห้ามส่งโค้ดยาวผ่าน run_command ให้แบ่งด้วย ' + (tc.function.name === 'make_file' ? 'make_file' : 'write_file') + ': อ่านท้ายไฟล์ด้วย read_file tail=true แล้วส่งเฉพาะส่วนที่ขาดด้วย append=true ครั้งละไม่เกิน 2500 ตัวอักษร ใช้ append=false เฉพาะไฟล์ใหม่ ห้ามเริ่มทับส่วนที่สำเร็จ'
           : 'อาร์กิวเมนต์ไม่ใช่ JSON ที่ถูกต้อง — ส่งใหม่ให้ครบถ้วน';
         log.push('⚠️ ' + tc.function.name + ': ' + (cut ? 'เนื้อหายาวเกิน แบ่งเขียนใหม่' : 'args เพี้ยน'));
         msgs.push({ role: 'tool', tool_call_id: tc.id, content: out });
         continue;
       }
-      try { out = await runTool(tc.function.name, pArgs, allowWrite, allowShell, log, root, onNotify, ext, uid); }
+      try { out = tc.function.name==='browser' ? (isAdmin?JSON.stringify(await testBrowser.run(run.key,pArgs)):'ปฏิเสธ: browser บนเซิร์ฟเวอร์สำหรับ admin เท่านั้น') : tc.function.name==='update_progress' ? await progress.update(pArgs) : await runTool(tc.function.name, pArgs, allowWrite, allowShell, log, root, onNotify, ext, uid); await progress.record(tc.function.name,pArgs,out);if(tc.function.name==='update_progress')log.push('📝 อัปเดตแผนและความคืบหน้า');if(tc.function.name==='browser'){log.push('🌐 Browser · '+pArgs.action);try{const result=JSON.parse(out);if(result.screenshot)run.onBrowserPreview?.(result.screenshot);}catch{}} }
       catch (e) { out = 'ERROR: ' + e.message; log.push('❌ ' + e.message); }
       // Repeated successful reads/status polls are legitimate in long-running work.
       const failed = /^(ERROR:|ปฏิเสธ:)/.test(String(out));
@@ -449,6 +460,7 @@ async function chat(messages, allowWrite, allowShell, onStep, root, onNotify, ex
     }
   }
   return { reply: 'หยุดที่ ' + MAX + ' รอบ (backstop กัน loop ไม่จบ)', actions: log.items, truncated: true, tokens: totalTokens };
+  } finally { await testBrowser.close(run.key); await progress.finish(completed?'response completed; see verification':run.signal.aborted?'stopped; resume from actual files':'interrupted; resume from actual files'); }
 }
 
 // ---- Scheduler: รันงานตามเวลา ----
@@ -662,6 +674,8 @@ const server = http.createServer(async (req, res) => {
       catch (e) { return J(res, 400, { error: String(e.message || e).slice(0, 300) }); }
     }
     // ---- โฟลเดอร์ ----
+    if (p === '/api/browser-tool' && req.method==='GET') return J(res,200,{tool:BROWSER_TOOL});
+    if (p === '/api/agent-policy' && req.method==='GET') return J(res,200,{rules:AGENT_RULES+'\n'+WORKFLOW_RULES});
     if (p === '/api/models' && req.method === 'GET') return J(res, 200, { models: MODEL_CHOICES, efforts: EFFORT_CHOICES, defaults: DEFAULT_MODEL });
     if (p === '/api/root' && req.method === 'GET') return J(res, 200, { root: me.role === 'admin' ? DEFAULT_ROOT : path.join(DIR, 'workspaces', me.id), hasKey: !!KEY }); // ค่าเริ่มต้น (แต่ละ session เลือกเอง)
     if (p === '/api/browse') {
@@ -820,6 +834,7 @@ const server = http.createServer(async (req, res) => {
       const disconnected = () => { if (!res.writableEnded) controller.abort(); }; res.on('close', disconnected);
       res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' });
       res.write(JSON.stringify({type:'start',runId:run.id})+'\n');
+      run.onBrowserPreview=src=>res.write(JSON.stringify({type:'browser-preview',src})+'\n');
       run.onSteer=item=>res.write(JSON.stringify({type:'steering-applied',...item})+'\n');
       const heartbeat = setInterval(() => { if (!res.destroyed) res.write(JSON.stringify({ type: 'heartbeat' }) + '\n'); }, 15000);
       try {

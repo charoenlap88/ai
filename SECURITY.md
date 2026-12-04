@@ -3,7 +3,7 @@
 Deployment builds and tests on the GitHub Actions runner. The deploy job downloads
 that artifact, copies it into the existing `~/ai` application directory and restarts
 `ai-agent` with PM2. No build, npm install or dependency compilation runs on the
-production host. The application uses Node.js built-ins only (Node 20.3+).
+production host. The application uses Node.js 20.3+ and a pinned playwright-core runtime for UI tests. Browser binaries and required runtime libraries are prepared on GitHub, never downloaded or installed with npm on the host.
 Runtime data and `.env` are excluded from rsync deletion.
 
 Only the HTML entry point, icons/manifest, installer downloads and generated
@@ -144,3 +144,48 @@ enter an absolute path or ~/path, follow breadcrumbs, search subfolders and expl
 create a directory. Selection is not restricted to the application directory. Permission
 errors are shown without changing the chosen workspace. Desktop local selection uses
 the OS chooser and retains its existing authorization boundary.
+
+## Project rules, progress and compression
+
+Cloud and desktop use the same AGENT_RULES.md policy. Project rule excerpts are loaded
+before a turn and marked as untrusted context; the agent must read complete relevant
+files before editing. update_progress records the plan, completed work, next steps and
+verification in `.lapai/tasks/<account-chat>/TASK_PROGRESS.md` inside the chosen project.
+Successful file/command/browser tool outcomes are journaled without another model call.
+Read-only mode keeps progress in the running context without writing a project file.
+A later message in the same chat and directory reloads its checkpoint. Chats have separate
+files; this is resumable context, not automatic restart of jobs when an app closes.
+Project checkpoints are private static paths, ignored by Git and preserved by deployment.
+
+Compression pins a bounded workspace checkpoint as a user message, retaining original
+goals/next steps and recent tool results without granting file text system privileges.
+The latest prompt and incomplete tool groups are never dropped. Long document excerpts
+may require read_file; tail=true reads the end of a large file without loading it all.
+The 2500-character guidance is per tool argument, not a maximum project/file size.
+
+## UI test browser
+
+Cloud browser tools are admin-only. A sandboxed Chromium headless shell opens lazily,
+with one active browser job, an idle timeout and cleanup on task completion/cancellation.
+Ubuntu's per-executable AppArmor userns profile is in ops/lapai-browser.apparmor; the
+Chromium sandbox remains enabled. Browser files/libraries are copied from the CI artifact.
+Server browser requests reject cloud metadata/private networks, allow loopback UI ports
+3000–9999 except the AI service at 4040, deny downloads/popups and isolate cookies from
+the application. Do not expose sensitive local services on those UI ports.
+
+Desktop uses an isolated, sandboxed Electron window without preload or Node integration,
+separate ephemeral cookies, denied permissions/downloads/popups, and the same bounded
+browser actions. The selected directory must be authorized. Captures are kept in the
+app's private ui-test-captures directory and displayed as previews. Native browser/tail
+features require installing the new desktop release.
+
+Tools support open/inspect/click/fill/resize/screenshot/close, with DOM, computed body
+styles, overflow, small targets and console errors. Screenshots appear in the chat;
+cloud captures use unguessable generated-file URLs. The current text-model flow receives
+DOM/layout evidence and capture paths, not screenshot pixels. It must not claim visual
+inspection of images. UI testing must not send real messages, purchase, delete user
+data or perform other real transactions without explicit task authorization.
+
+`npm test` uses mocks and no paid provider calls. scripts/browser-smoke.mjs tests a real
+Chromium against a local fixture; scripts/desktop-browser-smoke.cjs does the equivalent
+for Electron. Deployment runs the cloud smoke test against the installed runtime.

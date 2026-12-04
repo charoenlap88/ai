@@ -55,14 +55,16 @@ function checkpoint(records, maxBytes) {
 export function trimMessages(messages, tools, prefix = [], onCompact) {
   validMessages(messages);
   const systems = [...prefix, ...messages.filter(m => m.role === 'system')];
+  const workspace=messages.findLast(m=>m.role==='user'&&m.workspaceContext===true);
+  const pinned=workspace?{role:'user',content:String(workspace.content).slice(0,6500)}:null;
   const turns = [];
-  for (const m of messages.filter(m => m.role !== 'system')) {
+  for (const m of messages.filter(m => m.role !== 'system'&&!m.workspaceContext)) {
     if (m.role === 'user') turns.push([]);
     if (turns.length) turns.at(-1).push(m.role === 'tool' ? { ...m, content: String(m.content || '').slice(0, limits.toolChars) } : m);
   }
   if (!turns.length) throw Object.assign(new Error('ต้องมีข้อความจากผู้ใช้'), { status: 400 });
   const selected = turns.slice(-8); let note = null;
-  const packed = () => [...systems, ...(note ? [note] : []), ...selected.flat()];
+  const packed = () => [...systems, ...(pinned?[pinned]:[]), ...(note ? [note] : []), ...selected.flat()];
   const size = () => Buffer.byteLength(JSON.stringify({ messages: packed(), tools }));
   while (selected.length > 1 && size() > limits.contextBytes) selected.shift();
   const before = size(), records = [], turn = selected[0];
@@ -89,7 +91,7 @@ export function trimMessages(messages, tools, prefix = [], onCompact) {
   if (records.length) onCompact?.({ toolCalls: records.length, beforeBytes: before, afterBytes: size() });
   return packed();
 }
-const assets = new Set(['index.html', 'chat-runtime.js', 'app.css', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'favicon.ico', 'lapai-icon.svg', 'lapai-wordmark.svg']);
+const assets = new Set(['index.html', 'chat-runtime.js', 'agent-workflow.js', 'app.css', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'favicon.ico', 'lapai-icon.svg', 'lapai-wordmark.svg']);
 export function publicFile(root, pathname) {
   let name;
   try { name = decodeURIComponent(pathname === '/' ? '/index.html' : pathname).slice(1); } catch { return null; }

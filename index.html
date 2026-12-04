@@ -602,7 +602,7 @@ function renderHistory(start){
   const version=++renderVersion;historyStart=start??Math.max(0,history.length-40);const frag=document.createDocumentFragment();
   if(historyStart>0){const b=document.createElement('button');b.className='history-more';b.textContent='โหลดข้อความก่อนหน้า ('+historyStart+')';b.onclick=()=>renderHistory(Math.max(0,historyStart-40));frag.append(b);}
   const diagrams=[];
-  history.slice(historyStart).forEach((m,index)=>{if(!['user','assistant'].includes(m.role)||!m.content)return;const i=index+historyStart,el=document.createElement('div');el.className='msg '+(m.role==='user'?'user':'bot');el.innerHTML=m.role==='user'?esc(m.content):fmt(m.content);if(m.role!=='user'){el.append(msgActions(m.content));if(thoughts[i]?.length)el.append(thoughtChip(i));if(el.querySelector('.mermaid'))diagrams.push(el);}frag.append(el);});
+  history.slice(historyStart).forEach((m,index)=>{if(m.workspaceContext||!['user','assistant'].includes(m.role)||!m.content)return;const i=index+historyStart,el=document.createElement('div');el.className='msg '+(m.role==='user'?'user':'bot');el.innerHTML=m.role==='user'?esc(m.content):fmt(m.content);if(m.role!=='user'){el.append(msgActions(m.content));if(thoughts[i]?.length)el.append(thoughtChip(i));if(el.querySelector('.mermaid'))diagrams.push(el);}frag.append(el);});
   $('chat').replaceChildren(frag);if(!history.length)$('chat').innerHTML=welcome();
   requestAnimationFrame(()=>{if(version!==renderVersion)return;$('chat').scrollTop=$('chat').scrollHeight;diagrams.forEach(renderMermaid);});
 }
@@ -1179,7 +1179,7 @@ if(window.speechSynthesis) speechSynthesis.onvoiceschanged=()=>{}; // โหล�
 if(window.desktop && window.desktop.isDesktop){
   const LOCAL_TOOLS=[
     {type:'function',function:{name:'list_dir',description:'ลิสต์ไฟล์/โฟลเดอร์ในเครื่อง',parameters:{type:'object',properties:{path:{type:'string'}},required:['path']}}},
-    {type:'function',function:{name:'read_file',description:'อ่านไฟล์ในเครื่อง',parameters:{type:'object',properties:{path:{type:'string'}},required:['path']}}},
+    {type:'function',function:{name:'read_file',description:'อ่านไฟล์ในเครื่อง ใช้ tail=true อ่านท้ายไฟล์ก่อนเขียนต่อ',parameters:{type:'object',properties:{path:{type:'string'},tail:{type:'boolean'}},required:['path']}}},
     {type:'function',function:{name:'write_file',description:'เขียน/สร้างไฟล์ในเครื่อง (backup อัตโนมัติ). ไฟล์/โค้ดยาวมากแบ่งเขียน: ครั้งแรก append=false ครั้งต่อไป append=true',parameters:{type:'object',properties:{path:{type:'string'},content:{type:'string'},append:{type:'boolean'}},required:['path','content']}}},
     {type:'function',function:{name:'run_command',description:'รันคำสั่ง shell ในโฟลเดอร์',parameters:{type:'object',properties:{command:{type:'string'}},required:['command']}}},
     {type:'function',function:{name:'notify',description:'ส่งข้อความ/ความคืบหน้าให้ user ทันที (บอกแผน+เวลาก่อนเริ่มงาน)',parameters:{type:'object',properties:{message:{type:'string'}},required:['message']}}},
@@ -1189,7 +1189,7 @@ if(window.desktop && window.desktop.isDesktop){
     const root=run.prefs.root;
     if(name==='notify'){runStep(run,a.message||'');return 'แจ้งแล้ว';}
     if(name==='list_dir')return window.desktop.listDir(root,a.path);
-    if(name==='read_file')return window.desktop.readFile(root,a.path);
+    if(name==='read_file')return window.desktop.readFile(root,a.path,a.tail);
     if(name==='write_file')return run.allowWrite?window.desktop.writeFile(root,a.path,a.content,a.append):'ปฏิเสธ: โหมดอ่านอย่างเดียว';
     if(name==='run_command')return run.allowShell?runLocalCommand(run,()=>window.desktop.runCommand(root,a.command)):'ปฏิเสธ: ไม่อนุญาตรันคำสั่ง';
     throw Error('unknown tool '+name);

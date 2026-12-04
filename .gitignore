@@ -20,3 +20,5 @@ dist/
 # Local visual QA artifacts
 output/
 .playwright-cli/
+
+.lapai/

@@ -31,7 +31,8 @@ test('context trims complete older turns and rejects an oversized latest turn', 
 
 test('real HTTP routes: secret protection, token migration, usage, cancellation, budgets and ownership', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-server-'));
-  for (const name of ['server.js', 'package.json', 'index.html', 'chat-runtime.js', 'app.css', 'AGENT_RULES.md', 'services']) fs.cpSync(path.join(root, name), path.join(dir, name), { recursive: true });
+  for (const name of ['server.js', 'package.json', 'index.html', 'agent-workflow.js', 'chat-runtime.js', 'app.css', 'AGENT_RULES.md', 'services']) fs.cpSync(path.join(root, name), path.join(dir, name), { recursive: true });
+  fs.mkdirSync(path.join(dir,'companion'));for(const name of ['browser-tools.js','package.json'])fs.copyFileSync(path.join(root,'companion',name),path.join(dir,'companion',name));
   fs.writeFileSync(path.join(dir, '.env'), 'DEEPSEEK_API_KEY=not-a-real-key');
   const port = 22000 + Math.floor(Math.random() * 10000), log = path.join(dir, 'mock.log'); fs.writeFileSync(log, '');
   const env = { ...process.env, PORT: String(port), ADMIN_EMAIL: 'admin@test.local', ADMIN_PASSWORD: 'a-test-password-only', DEEPSEEK_API_KEY: 'mock', FIREBASE_SA: '', FIREBASE_DB_URL: '', MOCK_LOG: log, MAX_ROUNDS: '3', MAX_REQUEST_TOKENS: '50000', MAX_OUTPUT_TOKENS: '2048', DAILY_TOKEN_LIMIT: '100000', GLOBAL_DAILY_TOKEN_LIMIT: '200000', ALLOW_REGISTRATION: '0' };
@@ -120,6 +121,13 @@ test('real HTTP routes: secret protection, token migration, usage, cancellation,
       const proxy = await req('/api/llm', { messages, reasoningEffort: 'high' }, token); assert.equal(proxy.status, 200); assert.equal((await proxy.json()).contextCompacted, true);
       const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse).filter(x => ['context-project','context-proxy'].includes(x.text));
       assert.ok(calls.some(x => x.hasCheckpoint)); assert.ok(calls.every(x => x.contextBytes <= 40000));
+    });
+    await t.test('project rules and progress are loaded, checkpointed and resumed without restarting files',async()=>{
+      const folder=path.join(dir,'workflow-fixture');fs.mkdirSync(folder);fs.writeFileSync(path.join(folder,'AGENTS.md'),'PROJECT_RULE_FIXTURE: preserve successful chunks');
+      const id=(await (await req('/api/sessions',{title:'workflow',messages:[],root:folder},token)).json()).id;
+      const r=await req('/api/chat',{sessionId:id,root:folder,allowWrite:true,messages:[{role:'user',content:'workflow-project'}]},token);const events=(await r.text()).trim().split('\n').map(JSON.parse);assert.ok(events.some(e=>e.type==='done'&&e.reply==='workflow complete'),JSON.stringify(events));assert.equal(fs.readFileSync(path.join(folder,'workflow.txt'),'utf8'),'FIRST\nSECOND\n');
+      const checkpoint=path.join(folder,'.lapai/tasks',uid+'-'+id,'TASK_PROGRESS.md');const saved=fs.readFileSync(checkpoint,'utf8');assert.match(saved,/append the second part/);assert.match(saved,/write_file workflow.txt/);assert.match(saved,/response completed/);
+      const resumed=await req('/api/chat',{sessionId:id,root:folder,allowWrite:false,messages:[{role:'user',content:'workflow-resume'}]},token);await resumed.text();const calls=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);assert.ok(calls.filter(c=>c.text==='workflow-project').every(c=>c.hasWorkspace&&c.hasProjectRule));assert.ok(calls.find(c=>c.text==='workflow-resume').hasSavedPlan);assert.equal((await req('/.lapai/tasks/'+uid+'-'+id+'/TASK_PROGRESS.md')).status,404);assert.equal((await req('/api/agent-policy',undefined,token)).status,200);
     });
     await t.test('session-scoped parallel work and live steering do not cancel another session', async () => {
       const make=async title=>(await (await req('/api/sessions',{title,messages:[]},token)).json()).id;

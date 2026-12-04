@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
       - name: Build desktop installer on GitHub runner
         working-directory: companion
         shell: bash
@@ -41,6 +41,7 @@ jobs:
           node --check main.js
           node --check preload.js
           node --check local-tools.js
+          node --check browser-tools.js
           node --check updates.js
           node -e "const fs=require('fs');const s=fs.readFileSync('main.js','utf8');fs.writeFileSync('main.js',s.replace('INJECT_AT_BUILD',process.env.GS||''))"
           npm version 1.2.${{ github.run_number }} --no-git-tag-version --allow-same-version

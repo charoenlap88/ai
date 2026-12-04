@@ -4,7 +4,7 @@ function restoreDraft(id){const d=sessionDrafts.get(id);$('inp').value=d?.text||
 function currentRun(){return sessionRuns.get(currentId);}
 function visibleRun(run){return currentId===run.id;}
 function runStep(run,text){run.steps.push(String(text));run.thinking.textContent=run.steps.slice(-10).join('\n');if(visibleRun(run)){$('chat').append(run.thinking);run.thinking.scrollTop=1e9;if(nearBottom())$('chat').scrollTop=1e9;}}
-function showRun(run){if(!visibleRun(run))return;history=run.messages;thoughts=run.thoughts;$('allowWrite').checked=run.allowWrite;$('allowShell').checked=run.allowShell;renderHistory();if(run.streamEl)$('chat').append(run.streamEl);if(run.active||run.error)$('chat').append(run.thinking);setSending(run.active);}
+function showRun(run){if(!visibleRun(run))return;history=run.messages;thoughts=run.thoughts;$('allowWrite').checked=run.allowWrite;$('allowShell').checked=run.allowShell;renderHistory();if(run.streamEl)$('chat').append(run.streamEl);for(const p of run.previews||[])$('chat').append(p);if(run.active||run.error)$('chat').append(run.thinking);setSending(run.active);}
 function refreshRun(run){if(visibleRun(run))setSending(run.active);else renderSessions();}
 function renderMessageQueue(){
   const panel=$('messageQueue');if(!panel)return;panel.replaceChildren();const run=currentRun();
@@ -41,7 +41,7 @@ async function submitChatMessage(){
 }
 function waitForRun(run,ms){return new Promise((resolve,reject)=>{const abort=()=>{clearTimeout(timer);reject(run.controller.signal.reason);};const timer=setTimeout(()=>{run.controller.signal.removeEventListener('abort',abort);resolve();},ms);run.controller.signal.addEventListener('abort',abort,{once:true});if(run.controller.signal.aborted)abort();});}
 function stopSessionRun(){const run=currentRun();if(!run?.active)return;run.stopped=true;run.controller.abort();if(run.commandActive)window.desktop?.cancelCommand?.().catch(()=>{});stopSpeak();}
-function runModelHistory(run){const starts=run.messages.map((m,i)=>m.role==='user'?i:-1).filter(i=>i>=0),start=starts[Math.max(0,starts.length-8)]||0;return [...run.messages.slice(0,start).filter(m=>m.role==='system').slice(-1),...run.messages.slice(start)].map(({steerId,...message})=>message);}
+function runModelHistory(run){const starts=run.messages.map((m,i)=>m.role==='user'&&!m.workspaceContext?i:-1).filter(i=>i>=0),start=starts[Math.max(0,starts.length-8)]||0;return [...run.messages.slice(0,start).filter(m=>m.role==='system').slice(-1),...run.messages.filter(m=>m.workspaceContext),...run.messages.slice(start).filter(m=>!m.workspaceContext)].map(({steerId,...message})=>message);}
 function appliedSteering(run,item){if(run.messages.some(m=>m.steerId===item.id))return;run.messages.push({role:'user',content:item.text,steerId:item.id});run.steering=run.steering.filter(x=>x.id!==item.id);run.streamEl=null;runStep(run,'รับคำแก้ไขแล้ว: '+item.text);if(visibleRun(run))showRun(run);}
 function flushCloudSteering(run){
   if(!run.serverRunId)return Promise.resolve();if(run.flushPromise)return run.flushPromise;
@@ -61,6 +61,7 @@ async function cloudSessionTurn(run){
   for(;;){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});let end;
     while((end=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,end).trim();buffer=buffer.slice(end+1);if(!line)continue;let event;try{event=JSON.parse(line);}catch{continue;}
       if(event.type==='start'){run.serverRunId=event.runId;flushCloudSteering(run);}
+      else if(event.type==='browser-preview'){if(/^\/userfiles\/[a-f0-9]{16}-ui-test\.png$/.test(event.src))appendBrowserPreview(run,event.src);}
       else if(event.type==='steering-applied')appliedSteering(run,event);
       else if(event.type==='step'||event.type==='notify')runStep(run,event.text);
       else if(event.type==='delta'){
@@ -79,11 +80,15 @@ async function cloudSessionTurn(run){
 async function runLocalCommand(run,action){const previous=localCommandTail;let release;localCommandTail=new Promise(r=>{release=r;});await previous;try{run.controller.signal.throwIfAborted();run.commandActive=true;return await action();}finally{run.commandActive=false;release();}}
 function settlePendingTools(run){const last=run.messages.findLastIndex(m=>m.role==='assistant'&&m.tool_calls?.length);if(last<0)return;const returned=new Set(run.messages.slice(last+1).filter(m=>m.role==='tool').map(m=>m.tool_call_id));for(const tc of run.messages[last].tool_calls)if(!returned.has(tc.id))run.messages.push({role:'tool',tool_call_id:tc.id,content:'ยังไม่ได้ทำคำสั่งนี้ เพราะงานถูกหยุดหรือมีคำแก้ไข'});}
 async function localSessionTurn(run){
-  run.messages=run.messages.filter(m=>m.role!=='system');run.messages.unshift({role:'system',content:'คุณคือ LAPAI (DeepSeek) ตอบภาษาไทย 100% (ยกเว้นโค้ด/ชื่อเฉพาะ) ทำงานใน root='+run.prefs.root+' สำรวจก่อน อ่านก่อนแก้ รักษาไฟล์เดิม แบ่งเขียนด้วย write_file ครั้งแรก append=false ต่อไป append=true ไม่เกิน 2500 ตัวอักษรต่อครั้ง ทำจนตรวจงานเสร็จแล้วสรุป'});
+  const workflow=await import('/agent-workflow.js');const policy=await api('/api/agent-policy');
+  run.progress=await new workflow.WorkspaceProgress({read:p=>window.desktop.readFile(run.prefs.root,p),write:(p,text)=>window.desktop.writeFile(run.prefs.root,p,text,false)},{id:me.id+'-'+run.id,goal:run.messages.findLast(m=>m.role==='user')?.content,allowWrite:run.allowWrite,onWarning:text=>runStep(run,text)}).init();
+  run.messages=run.messages.filter(m=>m.role!=='system'&&!m.workspaceContext);run.messages.unshift({role:'system',content:'คุณคือ LAPAI (DeepSeek) ตอบภาษาไทย ทำงานใน root='+run.prefs.root+'\n'+policy.rules});
+  const workspaceContext={role:'user',content:run.progress.context(),workspaceContext:true};run.messages.splice(1,0,workspaceContext);
+  const tools=[...localToolDefinitions,workflow.PROGRESS_TOOL];if(window.desktop.browser){const catalog=await api('/api/browser-tool');tools.push(catalog.tool);}
   for(let round=1;;round++){
     run.controller.signal.throwIfAborted();for(const item of [...run.steering])appliedSteering(run,item);
-    runStep(run,'กำลังคิด… รอบ '+round);run.roundController=new AbortController();let data;
-    try{const r=await fetch('/api/llm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...run.prefs,sessionId:run.id,messages:runModelHistory(run),tools:localToolDefinitions}),signal:AbortSignal.any([run.controller.signal,run.roundController.signal])});data=await r.json();if(r.status===429){runStep(run,'รอคิวโมเดล…');await waitForRun(run,200);continue;}if(!r.ok||data.error)throw Error(data.error||'เรียก AI ไม่สำเร็จ');}
+    workspaceContext.content=run.progress.context();runStep(run,'กำลังคิด… รอบ '+round);run.roundController=new AbortController();let data;
+    try{const r=await fetch('/api/llm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...run.prefs,sessionId:run.id,messages:runModelHistory(run),tools}),signal:AbortSignal.any([run.controller.signal,run.roundController.signal])});data=await r.json();if(r.status===429){runStep(run,'รอคิวโมเดล…');await waitForRun(run,200);continue;}if(!r.ok||data.error)throw Error(data.error||'เรียก AI ไม่สำเร็จ');}
     catch(e){if(run.steering.length&&!run.controller.signal.aborted)continue;throw e;}
     finally{run.roundController=null;}
     if(data.used!=null&&me){me.used=data.used;renderUser();}
@@ -92,8 +97,8 @@ async function localSessionTurn(run){
     if(!m.tool_calls?.length){if(run.steering.length)continue;run.thoughts[run.messages.length-1]=run.steps.slice();return;}
     for(const tc of m.tool_calls){
       if(run.controller.signal.aborted||run.steering.length){run.messages.push({role:'tool',tool_call_id:tc.id,content:'ยังไม่ได้ทำคำสั่งนี้ เพราะผู้ใช้หยุดหรือส่งคำแก้ไข'});continue;}
-      let output,args;try{args=JSON.parse(tc.function.arguments||'{}');output=await executeLocalTool(run,tc.function.name,args);}
-      catch(e){output='ERROR: '+e.message+' ถ้าอาร์กิวเมนต์ถูกตัดให้แบ่งเขียน write_file ครั้งละไม่เกิน 2500 ตัวอักษร';}
+      let output,args;try{args=JSON.parse(tc.function.arguments||'{}');output=tc.function.name==='browser'?await localBrowserTool(run,args):tc.function.name==='update_progress'?await run.progress.update(args):await executeLocalTool(run,tc.function.name,args);await run.progress.record(tc.function.name,args,output);}
+      catch(e){output='ERROR: '+e.message+' ถ้าอาร์กิวเมนต์ถูกตัด ครั้งนี้ยังไม่ทำงาน อ่านท้ายไฟล์จริงแล้วส่งเฉพาะส่วนที่ขาดครั้งละไม่เกิน 2500 ตัวอักษร ห้ามเริ่มทับส่วนที่สำเร็จ';}
       run.messages.push({role:'tool',tool_call_id:tc.id,content:String(output)});runStep(run,tc.function.name+' '+(args?.path||args?.command||''));
     }
   }
@@ -110,9 +115,14 @@ async function processSessionRun(run){
     }
   }catch(e){run.error=true;for(const item of run.steering.splice(0))run.queue.push(item);settlePendingTools(run);runStep(run,run.controller.signal.aborted?'⏹ หยุดแล้ว · ข้อความในคิวยังเก็บไว้':'❌ '+e.message);try{await saveRun(run);}catch{} }
   finally{
+    if(run.prefs.workspaceMode==='local'&&window.desktop?.browser)await window.desktop.browser(run.prefs.root,run.id,{action:'close'}).catch(()=>{});
+    if(run.progress)await run.progress.finish(run.error?'interrupted; check actual files':'response completed; see verification');
     run.active=false;run.serverRunId=null;run.thinking.classList.remove('working');
     if(!run.error&&!run.queue.length)sessionRuns.delete(run.id);
     if(visibleRun(run)){history=run.messages;thoughts=run.thoughts;showRun(run);}else renderSessions();
     if(!visibleRun(run)&&!run.error)toast('แชต “'+run.meta.title.slice(0,35)+'” ทำงานเสร็จแล้ว');
   }
 }
+
+function appendBrowserPreview(run,src){const preview=document.createElement('div');preview.className='msg bot';const img=document.createElement('img');img.src=src;img.alt='ภาพทดสอบ UI';img.style.maxWidth='100%';preview.append(img);run.previews=run.previews||[];run.previews.push(preview);if(run.previews.length>4)run.previews.shift().remove();if(visibleRun(run))$('chat').append(preview);}
+async function localBrowserTool(run,args){const result=await window.desktop.browser(run.prefs.root,run.id,args);if(result.preview){appendBrowserPreview(run,result.preview);delete result.preview;}return JSON.stringify(result);}

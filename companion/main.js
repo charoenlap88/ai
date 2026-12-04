@@ -11,12 +11,14 @@ Menu.setApplicationMenu(Menu.buildFromTemplate([
 ]));
 let win, tray, quitting = false;
 const local = require('./local-tools.js').createLocalTools();
+const testBrowser=require('./browser-tools.js').createElectronBrowser({BrowserWindow,local,screenshotDir:path.join(app.getPath('userData'),'ui-test-captures')});
+ipcMain.handle('test-browser',async(event,args={})=>{trusted(event);return testBrowser.run(args.root,args.id,args.action);});
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
 function trusted(event) {
   if (!win || event.sender !== win.webContents || new URL(event.senderFrame.url).origin !== new URL(SERVER).origin) throw new Error('ไม่อนุญาตให้เรียกเครื่องมือจากหน้านี้');
 }
-for (const [channel, action] of Object.entries({ 'local-authorized': a => local.hasFolder(a.root), 'local-list': a => local.listDir(a.root, a.path), 'local-read': a => local.readFile(a.root, a.path), 'local-write': a => local.writeFile(a.root, a.path, a.content, a.append), 'local-run': a => local.runCommand(a.root, a.command), 'local-cancel': () => local.cancelCommand() })) {
+for (const [channel, action] of Object.entries({ 'local-authorized': a => local.hasFolder(a.root), 'local-list': a => local.listDir(a.root, a.path), 'local-read': a => local.readFile(a.root, a.path, a.tail), 'local-write': a => local.writeFile(a.root, a.path, a.content, a.append), 'local-run': a => local.runCommand(a.root, a.command), 'local-cancel': () => local.cancelCommand() })) {
   ipcMain.handle(channel, (event, args = {}) => { trusted(event); return action(args); });
 }
 function createTray() {
@@ -31,7 +33,7 @@ function createTray() {
   ]));
   tray.on('click', () => { win.isVisible() ? win.hide() : (win.show(), win.focus()); });
 }
-app.on('before-quit', () => { quitting = true; local.cancelCommand(); });
+app.on('before-quit', () => { quitting = true; local.cancelCommand(); testBrowser.closeAll(); });
 
 // Desktop OAuth client (installed app) — secret ของ desktop client ไม่ถือเป็นความลับตามสเปค Google
 const GA = { clientId: '435463760499-kkf0uj2t7i5jb14md609abd15i41jte5.apps.googleusercontent.com', clientSecret: 'INJECT_AT_BUILD' };

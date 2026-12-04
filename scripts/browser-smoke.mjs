@@ -1,0 +1,9 @@
+// Real browser integration; no provider calls. Run locally or on the GitHub runner.
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import {createServerBrowser} from '../services/browser.js';
+const root=process.env.LAPAI_SMOKE_ROOT||process.cwd();
+const server=http.createServer((_req,res)=>{res.setHeader('content-type','text/html');res.end(`<!doctype html><meta name="viewport" content="width=device-width"><title>Browser fixture</title><label for="name">Name</label><input id="name"><button id="apply">Apply</button><p id="result"></p><script>document.querySelector('#apply').onclick=()=>document.querySelector('#result').textContent=document.querySelector('#name').value;</script>`);});
+await new Promise(r=>server.listen(5179,'127.0.0.1',r));const browser=createServerBrowser(root);let screenshot;
+try{const open=await browser.run('smoke',{action:'open',url:'http://127.0.0.1:5179'});if(open.title!=='Browser fixture')throw Error('Navigation failed');await browser.run('smoke',{action:'fill',selector:'#name',text:'LAPAI smoke passed'});await browser.run('smoke',{action:'click',selector:'#apply'});await browser.run('smoke',{action:'resize',width:390,height:844});const inspection=await browser.run('smoke',{action:'inspect'});if(!inspection.text.includes('LAPAI smoke passed')||inspection.horizontalOverflow||inspection.viewport.width!==390)throw Error('Interaction/layout failed');screenshot=(await browser.run('smoke',{action:'screenshot'})).screenshot;const image=await fs.readFile(root+screenshot);if(image[0]!==137||image.toString('ascii',1,4)!=='PNG')throw Error('Screenshot failed');console.log('Browser navigation, fill, click, mobile layout and PNG capture passed');}
+finally{await browser.closeAll();await new Promise(r=>server.close(r));if(screenshot)await fs.unlink(root+screenshot);}
